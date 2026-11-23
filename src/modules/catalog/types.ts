@@ -1,0 +1,42 @@
+export type ProductRow = {
+  id: string;
+  name: string;
+  generic_name: string | null;
+  description: string | null;
+  pack_description: string | null;
+  price_kobo: string;
+  stock: number;
+  expiry_date: string;
+  drug_class: "otc" | "prescription" | "controlled";
+  eligible_for_points: boolean;
+  status: "draft" | "active" | "archived";
+  created_at: Date;
+  category_id: string | null;
+  category_name: string | null;
+  category_slug: string | null;
+  wholesaler_id: string;
+  business_name: string;
+  store_slug: string;
+  city: string | null;
+  image_keys: string[];
+  total?: string;
+};
+
+export type ProductDto = {
+  id: string;
+  name: string;
+  genericName: string | null;
+  description: string | null;
+  packDescription: string | null;
+  priceKobo: number;
+  stock: number;
+  expiryDate: string;
+  drugClass: ProductRow["drug_class"];
+  eligibleForPoints: boolean;
+  status: ProductRow["status"];
+  category: { id: string; name: string; slug: string } | null;
+  images: string[];
+  imageKeys: string[];
+  supplier: { name: string; slug: string; city: string | null };
+  createdAt: string;
+};
