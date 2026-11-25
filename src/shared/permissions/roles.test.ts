@@ -9,3 +9,10 @@ test("only super admin can edit settings or change account status", () => {
   assert.equal(adminCan("verifier", "verification.review"), true);
   assert.equal(adminCan(null, "users.view"), false);
 });
+
+test("only super admin and finance can see withdrawals", () => {
+  assert.equal(adminCan("super_admin", "withdrawals.view"), true);
+  assert.equal(adminCan("finance", "withdrawals.view"), true);
+  assert.equal(adminCan("support", "withdrawals.view"), false);
+  assert.equal(adminCan("verifier", "withdrawals.view"), false);
+});

@@ -1,12 +1,11 @@
 import type { FastifyInstance } from "fastify";
 import { uuidParam } from "../../shared/validation/parse.js";
 import { listCategories } from "../categories/repo.js";
-import { pool } from "../../shared/db/pool.js";
 import { listQuery, slugParam } from "./schema.js";
 import { getProduct, getStore, searchProducts } from "./service.js";
 
 export async function catalogRoutes(app: FastifyInstance) {
-  app.get("/categories", async () => ({ items: await listCategories(pool) }));
+  app.get("/categories", async () => ({ items: await listCategories() }));
 
   app.get("/products", async (req) => searchProducts(listQuery.parse(req.query)));
 

@@ -1,0 +1,9 @@
+migrations/001_foundation.sql
+migrations/002_catalog.sql
+migrations/003_checkout.sql
+package-lock.json
+src/shared/db/migrate.ts
+src/shared/db/pool.ts
+src/shared/db/tx.ts
+src/shared/security/password.ts
+src/shared/storage/s3.ts

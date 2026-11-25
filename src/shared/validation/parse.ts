@@ -8,6 +8,11 @@ export const pageQuery = z.object({
 
 export const uuidParam = z.object({ id: z.uuid() });
 
+// Shapes a page of rows and the exact total (from a Supabase count) as { items, total, page, pageSize }.
+export function paged<T>(items: T[], total: number, page: number, pageSize: number) {
+  return { items, total, page, pageSize };
+}
+
 export function offsetOf(q: { page: number; pageSize: number }): number {
   return (q.page - 1) * q.pageSize;
 }

@@ -4,7 +4,7 @@ import { AppError } from "./app-error.js";
 
 export function errorHandler(err: FastifyError | Error, req: FastifyRequest, reply: FastifyReply) {
   if (err instanceof AppError) {
-    return reply.status(err.statusCode).send({ error: { code: err.code, message: err.message } });
+    return reply.status(err.statusCode).send({ error: { code: err.code, message: err.message, details: err.details } });
   }
   if (err instanceof ZodError) {
     return reply.status(400).send({

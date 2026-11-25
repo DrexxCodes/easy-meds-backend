@@ -1,5 +1,127 @@
 # Changelog
 
+## 0.6.0 - 2026-11-25
+
+Phase 4: settlement. Hold release, payable days, bank accounts and withdrawals through Paystack transfers.
+
+### Added
+- `20261125000001_settlement.sql`: `bank_accounts`, `withdrawals`, insert-only `withdrawal_items`, `payments.payable_at`, `wallet_ledger.withdrawal_id` (one debit and one reversal per withdrawal, enforced by a unique index), read models `wallet_entries_v`, `wallet_days_v`, `wallet_summary_v`, `wallet_transactions_v`, `withdrawals_admin_v`
+- SQL functions (service role only): `withdrawal_create`, `withdrawal_apply_outcome`, `withdrawal_mark_payments`, `payments_release_holds`
+- Wallet: `GET /wallet/summary` (accrued, pending, available, withdrawing, withdrawn), `GET /wallet/days?month=`, `GET /wallet/days/:day` (transactions plus the fee and net a withdrawal would have)
+- Bank accounts: `GET /banks` (Paystack list, cached 12 hours), `POST /bank-accounts/resolve`, `POST /bank-accounts`, `GET /bank-accounts`, `DELETE /bank-accounts/:id`. The account name always comes from Paystack, never from the browser. Up to 5 saved accounts
+- Withdrawals: `POST /withdrawals`, `GET /withdrawals`, `GET /withdrawals/:id`. One whole Lagos day per withdrawal, fee shown and confirmed before sending
+- Transfer webhooks (`transfer.success`, `transfer.failed`, `transfer.reversed`) on the existing `/webhooks/paystack`, signature checked and confirmed with Paystack's verify call
+- Background jobs: hold release (every 5 minutes) and withdrawal reconcile (every 2 minutes), on a shared `jobs/runner.ts` so a failing job can never crash the server
+- Admin: `GET /admin/withdrawals`, `GET /admin/withdrawals/:id`, `POST /admin/withdrawals/:id/recheck` (audited). New permission `withdrawals.view` for super admin and finance
+- Fake Paystack now serves banks, account lookup, recipients and transfers, with `/_transfer/:ref/:status` and `/_mode/:mode` helpers
+- Tests: `settlement.test.sql`, withdrawal pricing, transfer references, Lagos month helpers, the new permission
+
+### Decisions
+- Payable money is derived from the ledger, never stored, so it cannot drift. A day is payable when it has matured, unclaimed credits. A sale that matures later on the same day appears as a new payable amount for that day (this is how PRD answer 5, "payable as long as the webhook updates it", was read)
+- A withdrawal claims ledger rows through `withdrawal_items` and posts one debit. A failure releases the claim and posts one reversal credit. Nothing is ever edited, and the same money can never be claimed twice
+- The wholesaler sends the gross and fee they confirmed. If the day moved (a sale matured, settings changed) the call fails with `amount_changed` and changes nothing
+- The withdrawal fee is taken from the day's total, so net = gross minus fee. The smallest net is 100 naira (`MIN_WITHDRAWAL_NET_KOBO`). Paystack's own transfer fee is the platform's cost
+- A clear refusal from Paystack returns the money at once. A timeout or 5xx leaves the withdrawal pending, because the transfer may exist, and the reconcile job asks Paystack. A transfer Paystack has never heard of is given up after 10 minutes
+- If Paystack asks for an OTP the withdrawal is failed and returned, and the log tells the team to turn OTP off for transfers
+- A failed withdrawal never turns into a success. If Paystack later reports one paid, the API logs `ATTENTION` for the finance team instead of silently re-debiting
+- `withdrawn` appears on a payment only when every wholesaler credited in it has been paid out. A payment still `held` when it is withdrawn gets `payable` first, so the trail never skips a step
+- Suspended and blocked wholesalers cannot withdraw. They can still read their wallet. Saving a bank account and resolving a name need a verified account too
+- The release job is bookkeeping for the payment trail only. What can be withdrawn is always worked out from the ledger
+
+### Changed
+- `server.ts` starts jobs through `jobs/index.ts`. `expire-payments` now uses the shared runner (same behaviour, every 5 minutes)
+- `payments/routes.ts` webhook also handles `transfer.*` events and logs handler failures
+- `shared/paystack/client.ts` exports `call` and `assertPaystackConfigured`
+
+### Not verified here
+Real Paystack transfers have not been run. The settlement SQL ran against Postgres 16 and the services ran against PostgREST with the fake Paystack, covering success, refusal, outage, reconcile, reversal and the admin views. The HTTP routes were type checked but not called, because Supabase Auth is not available in this environment.
+
+## 0.5.1 - 2026-11-24
+
+### Fixed
+- Sign out did nothing: the web client sends `content-type: application/json` on a POST with no body, and Fastify answered 400 before the handler ran, so the cookies were never cleared. Empty JSON bodies are now accepted as "no body" (bad JSON is still a 400). The same bug affected `POST /auth/refresh`
+
+## 0.5.0 - 2026-11-24
+
+The API now runs on Supabase: database through supabase-js, Auth, and Storage.
+
+### Changed
+- Database access uses `supabase-js` with the service role key instead of `pg`. Simple reads and writes use the query builder. Joins and aggregates are views, and multi-row or locking work is a SQL function called with `rpc()`. The `pg`, `@node-rs/argon2`, `@fastify/jwt` and AWS SDK packages are gone
+- Migrations moved to `supabase/migrations` with timestamped names for the Supabase CLI. `001` to `003` are unchanged. The custom `migrate` runner is removed
+- Login, refresh, logout and password reset use Supabase Auth. The cookies keep their names (`em_at`, `em_rt`) but now hold Supabase tokens. Endpoints and responses are unchanged
+- Product image uploads use Supabase Storage signed upload URLs. The response shape is unchanged and the web app's `PUT` still works
+- Timestamps in responses come from PostgREST (for example `2026-11-24T12:00:00.123456+00:00`) instead of `Date.toISOString()` for a few raw fields such as verification rows. Order, product and payment timeline times are still normalised to ISO `Z` strings
+- Admin lists return the exact total from a Supabase count instead of a window function
+
+### Added
+- `20261124000001_supabase_auth.sql`: `users.id` references `auth.users`, password hash column renamed `legacy_password_hash`, `refresh_tokens` and `password_resets` dropped, API roles `anon` and `authenticated` lose all table access
+- `20261124000002_read_views.sql`: read models for products, stores, cart, orders, payments, admin users, verification queue and audit log
+- `20261124000003_rpc_functions.sql`: 12 SQL functions. Each is service_role only
+- `20261124000004_storage.sql`: public `product-images` bucket, 2 MB, JPEG, PNG, WebP
+- `supabase/tests`: SQL behaviour tests, run with `pnpm test:sql`
+- `pnpm backfill:auth` carries existing users and their password hashes into Supabase Auth
+- Tests for the Supabase error helpers
+
+### Decisions
+- Hybrid data access. Money paths (`checkout_create`, `payment_apply_outcome`) are SQL functions because PostgREST cannot hold a transaction or a row lock across calls. The payment rules from 0.4.0 were ported unchanged: amount mismatch never credits, late payments are accepted, replays change nothing
+- The API still prices the cart (and the pricing tests still apply). `checkout_create` re-reads the cart under row locks and refuses with `cart_changed` if it no longer matches the quoted prices
+- Sign up creates the login with email already confirmed. The PCN, CAC or Premises review is the gate. If the profile rows then fail, the login is deleted again
+- Blocking an account also bans it in Supabase Auth. Suspending does not ban: a suspended user can still sign in but cannot transact, and the API checks the live status on every request. Previously suspension also ended their sessions
+- Unblock lifts the ban before changing the status, and block changes the status before banning, so the safe state is always blocked in the database
+- Logout needs a valid access token, so an expired one is refreshed first. Otherwise the refresh token would outlive the logout
+- Password reset emails are sent by Supabase. The reset confirm endpoint takes the `token_hash` from the email link as `token`. Dev logging of reset tokens is removed. The web app has no reset page yet
+- `anon` and `authenticated` have no grants on tables, views or functions, and every new object in `public` inherits that
+- Access tokens are verified with `getClaims`: local for projects on asymmetric signing keys, one Auth call per request for projects still on the legacy secret
+
+### Removed files
+`migrations/*.sql`, `src/shared/db/*`, `src/shared/storage/s3.ts`, `src/shared/security/password.ts`, `package-lock.json`
+
+### Not verified here
+Supabase Auth and Storage calls (sign in, refresh, ban, reset email, signed uploads) were checked against the SDK types only, not a live project. The database layer was run end to end against a real Postgres 16 and PostgREST.
+
+## 0.4.1 - 2026-11-23
+
+Backend support for the first admin screens.
+
+### Added
+- Admin lists (`/admin/users`, `/admin/verifications`, `/admin/payments`, `/admin/audit-log`) now return `{ items, total, page, pageSize }`
+- Each user in the admin list carries their latest `verification_status`; verification rows carry the wholesaler's business name and store name
+
+### Changed
+- Setting an account to `verified` now requires an approved verification (admins excepted), so "restore" can never skip review. Restore to `pending` instead
+
+## 0.4.0 - 2026-11-23
+
+Phase 3: cart, checkout and payments.
+
+### Added
+- `003_checkout.sql`: cart items, checkouts, payments, append-only `payment_events`, orders, order items, append-only `wallet_ledger`
+- Cart: `GET /cart`, `PUT /cart/items`, `DELETE /cart`. Verified buyers only. Items from suspended or unverified sellers, expired or removed products are dropped on read and reported once
+- Checkout: `GET /checkout/preview` and `POST /checkout`. Prices the cart, reserves stock, creates one order per wholesaler, one payment and an `ezm-{ms}-{AAA}` reference, then opens the Paystack transaction. A checkout stores the settings version it used
+- Payment trail: `initialized`, `pending`, `success`, `held` (or `failed`, `abandoned`). One function changes payment state, under a row lock, so webhook, return visit and background job can race safely
+- `POST /webhooks/paystack`: checks the HMAC SHA512 signature on the raw body, then confirms with Paystack's verify call before trusting anything. Replays change nothing
+- `POST /checkout/verify` for the page Paystack returns the buyer to, and `GET /checkout/status/:ref`
+- Wallet credit: each wholesaler is credited their items in full on success, with `hold_until` (settings hold hours) and the Lagos day, ready for settlement
+- Background job closes checkouts nobody finished after 30 minutes (asking Paystack first) and returns the stock
+- Orders: buyer list and detail with the payment trail, wholesaler list and detail (paid orders only, with delivery details), wholesaler `paid -> dispatched -> delivered`
+- Admin read-only `GET /admin/payments` and `/admin/payments/:ref` for super admin and finance (`payments.view`)
+- `npm run dev:paystack`: local stand-in for Paystack with a hosted-page lookalike and signed webhooks, so checkout works without keys
+- Tests for pricing and webhook signatures
+
+### Decisions
+- Delivery fee is the admin's single uniform amount, charged once per order (one per wholesaler) and kept by the platform. Needs client confirmation
+- The buyer fee is calculated on the subtotal and is not shared with wholesalers, as in the PRD
+- Stock is reserved at checkout with a guarded update so two buyers cannot take the last unit
+- If Paystack reports a different amount than the order, nothing is credited. A `failed` event records both amounts
+- A payment that succeeds after the checkout was closed (late payment) is accepted: orders reopen, stock is retaken without going below zero, and the event is marked `late`
+- Delivery address, city and phone are collected at checkout because the platform arranges delivery
+- Prescription and controlled items set `needs_prescription` on the order and are shown to buyer and wholesaler. The review step is not built yet
+- Loyalty discount is wired into pricing as zero. Coins arrive in Phase 5
+
+### Changed
+- `DATE` columns are read as plain `YYYY-MM-DD` strings
+- Errors can carry a `details` object
+
 ## 0.3.0 - 2026-11-22
 
 Phase 2: catalog and storefronts.

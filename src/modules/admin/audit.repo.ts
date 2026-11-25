@@ -1,4 +1,5 @@
-import type { Db } from "../../shared/db/pool.js";
+import { supabase } from "../../shared/supabase/client.js";
+import { unwrap, unwrapRows } from "../../shared/supabase/errors.js";
 
 export type AuditEntry = {
   actorId: string;
@@ -8,20 +9,21 @@ export type AuditEntry = {
   details?: Record<string, unknown>;
 };
 
-// Always call with the transaction client so the log row commits with the change it describes.
-export async function writeAudit(db: Db, e: AuditEntry) {
-  await db.query(
-    "INSERT INTO admin_audit_log (actor_id, action, target_type, target_id, details) VALUES ($1,$2,$3,$4,$5)",
-    [e.actorId, e.action, e.targetType, e.targetId, JSON.stringify(e.details ?? {})],
+// For audit entries with no database change to commit alongside. Changes that do write data (status, settings,
+// verification, categories) write their audit row inside the same SQL function instead.
+export async function writeAudit(e: AuditEntry) {
+  unwrap(
+    await supabase.rpc("write_audit", {
+      p_actor: e.actorId, p_action: e.action, p_target_type: e.targetType, p_target_id: e.targetId, p_details: e.details ?? {},
+    }),
   );
 }
 
-export async function listAudit(db: Db, limit: number, offset: number) {
-  const { rows } = await db.query(
-    `SELECT a.id, a.action, a.target_type, a.target_id, a.details, a.created_at, u.email AS actor_email
-       FROM admin_audit_log a JOIN users u ON u.id = a.actor_id
-      ORDER BY a.id DESC LIMIT $1 OFFSET $2`,
-    [limit, offset],
-  );
-  return rows;
+export async function listAudit(limit: number, offset: number) {
+  const res = await supabase
+    .from("admin_audit_v")
+    .select("id, action, target_type, target_id, details, created_at, actor_email", { count: "exact" })
+    .order("id", { ascending: false })
+    .range(offset, offset + limit - 1);
+  return { rows: unwrapRows(res), total: res.count ?? 0 };
 }

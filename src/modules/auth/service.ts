@@ -1,23 +1,15 @@
-import { pool } from "../../shared/db/pool.js";
-import { isUniqueViolation, withTx } from "../../shared/db/tx.js";
-import { badRequest, conflict, forbidden, unauthorized } from "../../shared/errors/app-error.js";
-import { hashPassword, newToken, sha256, verifyPassword } from "../../shared/security/password.js";
+import type { Session } from "@supabase/supabase-js";
+import { BASE_RESERVED_SLUGS } from "../../config/constants.js";
+import { env } from "../../config/env.js";
+import { AppError, badRequest, conflict, forbidden, unauthorized } from "../../shared/errors/app-error.js";
 import { normaliseRegNumber } from "../../shared/security/normalise.js";
-import { BASE_RESERVED_SLUGS, REFRESH_TOKEN_TTL_DAYS, RESET_TOKEN_TTL_MINUTES } from "../../config/constants.js";
+import { authClient, supabase } from "../../shared/supabase/client.js";
+import { isUniqueViolation, violatedConstraint } from "../../shared/supabase/errors.js";
 import { getCurrentRow } from "../settings/repo.js";
 import { findByEmail, findById } from "../users/repo.js";
-import { insertSubmission } from "../verification/repo.js";
-import {
-  consumeRefresh, consumeReset, insertBuyerProfile, insertRefresh, insertReset, insertUser,
-  insertWholesalerProfile, revokeAllRefresh, revokeRefreshByHash, updatePassword,
-} from "./repo.js";
+import type { SessionTokens } from "./cookies.js";
+import { createAccountRows, type NewAccount } from "./repo.js";
 import type { RegisterBody } from "./schema.js";
-
-const days = (n: number) => new Date(Date.now() + n * 86_400_000);
-const minutes = (n: number) => new Date(Date.now() + n * 60_000);
-
-// Compared against when the email is unknown so response time does not reveal which emails exist.
-const DUMMY_HASH = await hashPassword("not-a-real-password");
 
 const uniqueMessages: Record<string, [string, string]> = {
   users_email_key: ["email_taken", "An account with this email already exists"],
@@ -27,83 +19,115 @@ const uniqueMessages: Record<string, [string, string]> = {
   wholesaler_profiles_premises_number_key: ["reg_number_taken", "That Premises number is already used by another account"],
 };
 
-export async function register(body: RegisterBody) {
+const toTokens = (s: Session): SessionTokens => ({ accessToken: s.access_token, refreshToken: s.refresh_token, expiresIn: s.expires_in });
+
+function toAccount(id: string, body: RegisterBody): NewAccount {
+  const common = { id, email: body.email, fullName: body.fullName, phone: body.phone };
+  if (body.role === "customer") {
+    return { ...common, role: "customer", kind: "pcn", number: normaliseRegNumber(body.pcnNumber), businessName: body.businessName };
+  }
+  return {
+    ...common, role: "wholesaler", kind: body.registrationKind, number: normaliseRegNumber(body.registrationNumber),
+    businessName: body.businessName, slug: body.slug, city: body.city,
+  };
+}
+
+// Two steps that cannot share a transaction: the login in Supabase Auth, then our profile rows. If the second fails the
+// first is deleted again, so a failed signup never leaves an account that can sign in but has no profile.
+export async function register(body: RegisterBody): Promise<string> {
   if (body.role === "wholesaler") {
-    const settings = await getCurrentRow(pool);
+    const settings = await getCurrentRow();
     const reserved = new Set([...BASE_RESERVED_SLUGS, ...settings.reserved_slugs]);
     if (reserved.has(body.slug)) throw badRequest("That store name is reserved", "slug_reserved");
   }
-  const passwordHash = await hashPassword(body.password);
+
+  // Auto-confirmed: the regulatory number review is the gate, not the inbox. Turn email confirmation on later if needed.
+  const { data, error } = await supabase.auth.admin.createUser({
+    email: body.email, password: body.password, email_confirm: true, user_metadata: { full_name: body.fullName },
+  });
+  if (error || !data.user) {
+    if (error?.code === "email_exists") throw conflict("An account with this email already exists", "email_taken");
+    if (error?.code === "weak_password") throw badRequest("Choose a stronger password", "weak_password");
+    throw error ?? new Error("Supabase did not return a user");
+  }
+  const id = data.user.id;
+
   try {
-    const userId = await withTx(async (db) => {
-      const id = await insertUser(db, { email: body.email, passwordHash, fullName: body.fullName, phone: body.phone, role: body.role });
-      if (body.role === "customer") {
-        const pcn = normaliseRegNumber(body.pcnNumber);
-        await insertBuyerProfile(db, id, pcn, body.businessName);
-        await insertSubmission(db, { userId: id, kind: "pcn", number: pcn });
-      } else {
-        const number = normaliseRegNumber(body.registrationNumber);
-        const cac = body.registrationKind === "cac" ? number : null;
-        const premises = body.registrationKind === "premises" ? number : null;
-        await insertWholesalerProfile(db, { userId: id, businessName: body.businessName, slug: body.slug, cac, premises, city: body.city });
-        await insertSubmission(db, { userId: id, kind: body.registrationKind, number });
-      }
-      return id;
-    });
-    return userId;
+    await createAccountRows(toAccount(id, body));
   } catch (err) {
-    if (isUniqueViolation(err) && err.constraint && uniqueMessages[err.constraint]) {
-      const [code, message] = uniqueMessages[err.constraint]!;
+    await supabase.auth.admin.deleteUser(id).catch(() => null);
+    const constraint = violatedConstraint(err);
+    if (isUniqueViolation(err) && constraint && uniqueMessages[constraint]) {
+      const [code, message] = uniqueMessages[constraint]!;
       throw conflict(message, code);
     }
     throw err;
   }
+  return id;
 }
 
 export async function login(email: string, password: string) {
-  const user = await findByEmail(pool, email);
-  const ok = await verifyPassword(user?.password_hash ?? DUMMY_HASH, password).catch(() => false);
-  if (!user || !ok) throw unauthorized("Wrong email or password", "bad_credentials");
+  const { data, error } = await authClient().auth.signInWithPassword({ email, password });
+  if (error || !data.session) {
+    if (error?.code === "user_banned") throw forbidden("This account is blocked", "account_blocked");
+    if (!error || error.code === "invalid_credentials" || error.code === "email_not_confirmed") {
+      throw unauthorized("Wrong email or password", "bad_credentials");
+    }
+    throw error;
+  }
+  // A Supabase login without a profile row (made by hand in the dashboard) is not an Easy Meds account.
+  const user = await findById(data.user.id);
+  if (!user) throw unauthorized("Wrong email or password", "bad_credentials");
   if (user.status === "blocked") throw forbidden("This account is blocked", "account_blocked");
-  return user;
+  return { user, tokens: toTokens(data.session) };
 }
 
-export async function startSession(userId: string) {
-  const t = newToken();
-  await insertRefresh(pool, userId, t.hash, days(REFRESH_TOKEN_TTL_DAYS));
-  return t.raw;
-}
-
-// Rotates the refresh token. A reused or expired token is simply rejected.
-export async function rotateSession(rawToken: string) {
-  const userId = await consumeRefresh(pool, sha256(rawToken));
-  if (!userId) throw unauthorized("Session expired", "session_expired");
-  const user = await findById(pool, userId);
+// Supabase rotates the refresh token. A reused or expired token is simply rejected.
+export async function rotateSession(refreshToken: string) {
+  const { data, error } = await authClient().auth.refreshSession({ refresh_token: refreshToken });
+  if (error || !data.session || !data.user) throw unauthorized("Session expired", "session_expired");
+  const user = await findById(data.user.id);
   if (!user || user.status === "blocked") throw unauthorized("Session expired", "session_expired");
-  return { user, refreshToken: await startSession(userId) };
+  return { user, tokens: toTokens(data.session) };
 }
 
-export const endSession = (rawToken: string) => revokeRefreshByHash(pool, sha256(rawToken));
-
-// Returns the raw token only so the caller can deliver it. Email delivery arrives with the notifications phase.
-export async function createResetToken(userId: string): Promise<string> {
-  const t = newToken();
-  await insertReset(pool, userId, t.hash, minutes(RESET_TOKEN_TTL_MINUTES));
-  return t.raw;
+// Ends this browser's session. If the access token already expired, a refresh gets a usable one first, otherwise the
+// refresh token would stay valid after logout.
+export async function endSession(accessToken?: string, refreshToken?: string) {
+  if (accessToken && !(await supabase.auth.admin.signOut(accessToken, "local")).error) return;
+  if (!refreshToken) return;
+  const { data } = await authClient().auth.refreshSession({ refresh_token: refreshToken });
+  if (data.session) await supabase.auth.admin.signOut(data.session.access_token, "local");
 }
 
-export async function requestReset(email: string): Promise<{ userId: string; token: string } | null> {
-  const user = await findByEmail(pool, email);
-  if (!user || user.status === "blocked") return null;
-  return { userId: user.id, token: await createResetToken(user.id) };
+// Supabase sends the email, using the "Reset password" template and the SMTP settings of the project.
+export async function sendResetEmail(email: string): Promise<string | null> {
+  const { error } = await authClient().auth.resetPasswordForEmail(email, { redirectTo: `${env.WEB_ORIGIN.replace(/\/$/, "")}/reset-password` });
+  return error ? error.message : null;
 }
 
-export async function confirmReset(rawToken: string, newPassword: string) {
-  const passwordHash = await hashPassword(newPassword);
-  await withTx(async (db) => {
-    const userId = await consumeReset(db, sha256(rawToken));
-    if (!userId) throw badRequest("This reset link is invalid or expired", "reset_invalid");
-    await updatePassword(db, userId, passwordHash);
-    await revokeAllRefresh(db, userId);
-  });
+// Returns a failure message for the log, never to the caller, so the endpoint cannot reveal which emails exist.
+export async function requestReset(email: string): Promise<string | null> {
+  const user = await findByEmail(email);
+  if (user?.status === "blocked") return null;
+  return sendResetEmail(email);
+}
+
+export async function adminSendReset(email: string): Promise<void> {
+  const failure = await sendResetEmail(email);
+  if (failure) throw new AppError(502, "email_failed", "The reset email could not be sent. Check the email settings in Supabase.");
+}
+
+export async function confirmReset(tokenHash: string, newPassword: string) {
+  const { data, error } = await authClient().auth.verifyOtp({ type: "recovery", token_hash: tokenHash });
+  if (error && (error.status ?? 400) >= 500) throw error;
+  if (error || !data.user || !data.session) throw badRequest("This reset link is invalid or expired", "reset_invalid");
+
+  const updated = await supabase.auth.admin.updateUserById(data.user.id, { password: newPassword });
+  if (updated.error) {
+    if (updated.error.code === "weak_password") throw badRequest("Choose a stronger password", "weak_password");
+    throw updated.error;
+  }
+  // Signs out every session of this user, including the one the reset itself just opened.
+  await supabase.auth.admin.signOut(data.session.access_token, "global");
 }

@@ -1,34 +1,93 @@
 # Easy Meds API
 
-Fastify + TypeScript API. It is the only service that talks to Postgres (Supabase used as plain managed Postgres), storage and Paystack.
+Fastify + TypeScript API on Supabase. It is the only service that talks to Supabase (database, Auth and Storage) and Paystack.
 
 ## Run it
 
 ```bash
-cp .env.example .env      # fill DATABASE_URL and a 32+ character JWT_SECRET
-npm install
-npm run migrate           # applies migrations/*.sql in order
-npm run seed:admin        # creates the first super admin from SEED_ADMIN_* values
-npm run dev
-npm test                  # unit tests for pure logic
-npm run typecheck
+cp .env.example .env      # fill the three SUPABASE_* values and WEB_ORIGIN
+pnpm install
+npx supabase init         # once, creates supabase/config.toml next to the migrations
+npx supabase link --project-ref YOUR-REF
+npx supabase db push      # applies supabase/migrations/*.sql in order
+pnpm seed:admin           # creates the first super admin in Supabase Auth and the users table
+pnpm dev
+pnpm test                 # unit tests for pure logic
+pnpm test:sql             # migrations and SQL functions against a scratch Postgres (see below)
+pnpm typecheck
 ```
 
-## Status: Phase 2 (catalog and storefronts)
+## How Supabase is used
 
-Done: auth, roles and permissions, verification review, versioned settings, append-only audit log, catalog, search, storefront data, wholesaler product management, image upload URLs.
-Not started: checkout, payments, wallet, loyalty, analytics (see section 16 of the PRD).
+| Part | How |
+| --- | --- |
+| Database | `supabase-js` with the service role key. Simple reads and writes use the query builder. Joins and aggregates are views (`*_v`). Anything that must change several rows together or lock a row is a SQL function called with `supabase.rpc()`. |
+| Auth | Supabase Auth owns passwords, sessions and reset emails. The API sets the Supabase access and refresh tokens as httpOnly cookies (`em_at`, `em_rt`) and verifies them on each request, then reads `users` for role and status. Blocking a user also bans them in Supabase Auth. |
+| Storage | Product images go to the public `product-images` bucket. `POST /uploads/product-image` returns a single-use signed upload URL; the browser PUTs the file bytes to it. The bucket enforces 2 MB and JPEG, PNG or WebP. |
+| Safety | RLS is on for every table with no policies, and `anon` and `authenticated` have no grants on tables, views or functions. Only `service_role` can reach them. |
+
+The SQL functions (`supabase/migrations/20261124000003_rpc_functions.sql`) are `register_account`, `verification_resubmit`, `verification_decide`, `admin_set_status`, `settings_publish`, `category_create`, `category_update`, `product_create`, `product_update`, `catalog_search`, `checkout_create`, `payment_apply_outcome`. The API decides what is allowed (pricing, transition tables, validation) and the functions re-check state under a lock.
+
+### Supabase dashboard setup
+
+1. Authentication > Sign In / Providers > Email: allow email sign in. Email confirmation is not required (the API creates users already confirmed).
+2. Authentication > URL Configuration: add `WEB_ORIGIN/reset-password` to the redirect URLs.
+3. Authentication > Emails > Reset password: use this link so the API can verify the token itself:
+   `<a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=recovery">Reset password</a>`
+   The web app's reset page must POST `{ token: <token_hash>, password }` to `/auth/reset-password/confirm`. That page is not built yet.
+4. Project Settings > Auth > SMTP: set a real SMTP provider before launch. The built-in sender is limited to a few emails an hour.
+5. Optional: Authentication > Sessions, to set the access token lifetime.
+
+### Moving an existing database
+
+Fresh project: just `supabase db push`. If you already applied the old `migrations/001` to `003` with the old runner, mark them as applied first so the CLI does not rerun them:
+`supabase migration repair --status applied 20261120000001 20261121000001 20261122000001`
+then `supabase db push`, then `pnpm backfill:auth` to carry existing users into Supabase Auth with their old password hashes, then run `ALTER TABLE users VALIDATE CONSTRAINT users_auth_fk;` in the SQL editor. Images already stored elsewhere must be copied into the `product-images` bucket under the same keys.
+
+### SQL tests
+
+`pnpm test:sql` creates a scratch database named `easymeds_test` on the Postgres that the usual `PGHOST`, `PGPORT`, `PGUSER` and `PGPASSWORD` variables point at, applies every migration (with small stand-ins for the Supabase-only schemas, in `supabase/tests/stubs.sql`) and runs `supabase/tests/rpc.test.sql` and `supabase/tests/settlement.test.sql`. It covers registration rollback, verification and status rules, search, checkout stock reservation, the payment states including late and mismatched payments, wallet credit, append-only tables and who may call what. The settlement tests cover payable days, hold release, withdrawals (success, failure, reversal, stale amounts, frozen accounts) and the payment trail. Needs Postgres 15 or newer.
+
+## Status: Phase 4 (settlement), on Supabase
+
+Done: auth, roles and permissions, verification review, versioned settings, append-only audit log, catalog, search, storefront data, wholesaler product management, image upload URLs, cart, checkout, Paystack payments and webhook, payment status trail, wallet credit, orders, wallet figures, payable days, hold release, saved bank accounts, withdrawals through Paystack transfers, transfer webhooks, reconcile job, admin withdrawals view.
+Not started: loyalty, analytics, reports (see section 16 of the PRD).
+
+### How settlement works
+
+- A sale credits the wholesaler's wallet ledger in full, with a `hold_until` (settings hold hours) and the Lagos day of the payment.
+- A day's payable money is never stored. It is the ledger rows of that day whose hold has passed and that no live withdrawal has claimed (`wallet_days_v`). A sale that matures later on the same day shows up as a new payable amount for that day.
+- A withdrawal takes the whole payable amount of one Lagos day. `withdrawal_create` claims the rows, debits the wallet and records the fee, in one transaction under a lock. The wholesaler confirms exact figures, and the call is refused with `amount_changed` if the day moved.
+- Paystack sends the net amount. Only the verify call decides the result: the webhook (`transfer.success`, `transfer.failed`, `transfer.reversed`), the reconcile job (every 2 minutes) and the admin recheck all call `verifyTransfer`.
+- A clear refusal from Paystack, or a transfer Paystack never received after 10 minutes, returns the money. A silent failure (timeout, 5xx) leaves the withdrawal pending until the job learns the truth.
+- `payments_release_holds` (every 5 minutes) writes the `payable` step of the payment trail. `withdrawn` is written when every wholesaler credit in a payment has been paid out. Neither affects what can be withdrawn.
+
+### Paystack setup for payouts
+
+1. Add the transfer events to the webhook at `https://api.easymeds.ng/webhooks/paystack` (the same URL as payments, signed the same way).
+2. Turn OTP confirmation for transfers off (Settings, Preferences). With OTP on, every withdrawal fails and is returned, and the log says so.
+3. Fund the Paystack balance that transfers draw from. Card collections settle separately. If the balance is too low Paystack refuses, wholesalers see "temporarily unavailable" and the API logs `ATTENTION: Paystack refused a transfer`.
+4. Paystack charges the platform its own transfer fee. It is not taken from the wholesaler. The admin withdrawal fee is the platform's income.
+
+### Payments in development
+
+The fake also stands in for banks, account lookup and transfers. After a withdrawal, settle it with `GET http://localhost:4100/_transfer/<reference>/success?webhook=1` (or `failed`, `reversed`). `GET /_mode/balance` makes it refuse transfers like an empty balance, `/_mode/down` makes it answer 503, `/_mode/ok` restores it. Account numbers ending in 000 do not resolve.
+
+Run `pnpm dev:paystack` in a second terminal and set `PAYSTACK_BASE_URL=http://localhost:4100` and any `PAYSTACK_SECRET_KEY`. Checkout then returns a fake hosted page where you can pay, fail or close, and the fake sends signed webhooks like Paystack does. In production set the real key and point Paystack's webhook at `https://api.easymeds.ng/webhooks/paystack`.
 
 ## Layout
 
 ```text
 src/
   config/         env parsing, constants
-  modules/<area>/ routes.ts (parse input, call service), service.ts (rules), repo.ts (SQL), schema.ts, types.ts
-    auth users verification settings admin catalog products categories wholesalers
-  shared/         db, errors, guards, money, refs, time, security, validation, permissions
+  modules/<area>/ routes.ts (parse input, call service), service.ts (rules), repo.ts (Supabase calls), schema.ts, types.ts
+    auth users verification settings admin catalog products categories wholesalers cart checkout payments orders
+    wallet bank-accounts withdrawals
+  jobs/           runner (every), expire-payments, hold-release, withdrawal-reconcile
+  shared/         supabase (client, errors), storage, errors, guards, money, refs, time, security, validation, permissions
   scripts/        seed-admin
-migrations/       plain SQL, applied in filename order
+supabase/migrations/   plain SQL for the Supabase CLI, applied in filename order
+supabase/tests/        SQL behaviour tests
 ```
 
 ## Endpoints
@@ -48,6 +107,18 @@ migrations/       plain SQL, applied in filename order
 | `POST /products`, `PATCH /products/:id`, `DELETE /products/:id`, `POST /uploads/product-image` | verified wholesaler |
 | `GET /wholesaler/products`, `GET /wholesaler/products/:id`, `PATCH /wholesaler/store` | wholesaler |
 | `GET/POST /admin/categories`, `PATCH /admin/categories/:id` | super admin |
+| `GET /cart`, `PUT /cart/items`, `DELETE /cart` | customer (writes need verified) |
+| `GET /checkout/preview`, `POST /checkout`, `POST /checkout/verify`, `GET /checkout/status/:ref` | verified customer |
+| `POST /webhooks/paystack` | Paystack only (signature checked) |
+| `GET /orders`, `GET /orders/:id` | customer |
+| `GET /wholesaler/orders`, `GET /wholesaler/orders/:id`, `PATCH /wholesaler/orders/:id/status` | wholesaler |
+| `GET /admin/payments`, `GET /admin/payments/:ref` | super admin, finance |
+| `GET /wallet/summary`, `GET /wallet/days?month=YYYY-MM`, `GET /wallet/days/:day` | wholesaler |
+| `GET /banks`, `GET /bank-accounts`, `DELETE /bank-accounts/:id` | wholesaler |
+| `POST /bank-accounts/resolve`, `POST /bank-accounts` | verified wholesaler |
+| `GET /withdrawals`, `GET /withdrawals/:id` | wholesaler |
+| `POST /withdrawals` | verified wholesaler |
+| `GET /admin/withdrawals`, `GET /admin/withdrawals/:id`, `POST /admin/withdrawals/:id/recheck` | super admin, finance |
 | `GET /health` | public |
 
 Product list query: `q`, `category` (slug), `sort` (`recent`, `price_asc`, `price_desc`), `page`, `pageSize`.

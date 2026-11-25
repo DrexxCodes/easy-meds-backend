@@ -1,24 +1,21 @@
-import type { Db } from "../../shared/db/pool.js";
+import { supabase } from "../../shared/supabase/client.js";
+import { unwrap } from "../../shared/supabase/errors.js";
 
-export async function listCategories(db: Db, includeInactive = false) {
-  const { rows } = await db.query(
-    `SELECT id, name, slug, sort_order, active FROM categories ${includeInactive ? "" : "WHERE active"} ORDER BY sort_order, name`,
-  );
-  return rows;
+export async function listCategories(includeInactive = false) {
+  let q = supabase.from("categories").select("id, name, slug, sort_order, active");
+  if (!includeInactive) q = q.eq("active", true);
+  return unwrap(await q.order("sort_order").order("name"));
 }
 
-export async function insertCategory(db: Db, c: { name: string; slug: string; sortOrder: number }) {
-  const { rows } = await db.query<{ id: string }>(
-    "INSERT INTO categories (name, slug, sort_order) VALUES ($1,$2,$3) RETURNING id",
-    [c.name, c.slug, c.sortOrder],
-  );
-  return rows[0]!.id;
+// Both writes also record their audit entry inside the same SQL function.
+export async function insertCategory(actorId: string, c: { name: string; slug: string; sortOrder: number }): Promise<string> {
+  return unwrap(await supabase.rpc("category_create", { p_actor: actorId, p_name: c.name, p_slug: c.slug, p_sort: c.sortOrder, p_audit: c })) as string;
 }
 
-export async function updateCategory(db: Db, id: string, c: { name?: string; sortOrder?: number; active?: boolean }) {
-  const { rowCount } = await db.query(
-    `UPDATE categories SET name = COALESCE($2, name), sort_order = COALESCE($3, sort_order), active = COALESCE($4, active) WHERE id = $1`,
-    [id, c.name ?? null, c.sortOrder ?? null, c.active ?? null],
+export async function updateCategory(actorId: string, id: string, c: { name?: string; sortOrder?: number; active?: boolean }) {
+  unwrap(
+    await supabase.rpc("category_update", {
+      p_actor: actorId, p_id: id, p_name: c.name ?? null, p_sort: c.sortOrder ?? null, p_active: c.active ?? null, p_audit: c,
+    }),
   );
-  return rowCount === 1;
 }

@@ -1,0 +1,57 @@
+import { z } from "zod";
+import { conflict, notFound } from "../../shared/errors/app-error.js";
+import { toIso } from "../../shared/supabase/errors.js";
+import { timeline } from "../payments/repo.js";
+import { advanceStatus, findForBuyer, findForWholesaler, listForBuyer, listForWholesaler, type OrderRow } from "./repo.js";
+
+export const statusBody = z.object({ status: z.enum(["dispatched", "delivered"]) });
+
+const toDto = (r: OrderRow, audience: "buyer" | "wholesaler") => ({
+  id: r.id,
+  ref: r.ref,
+  status: r.status,
+  paymentStatus: r.payment_status,
+  subtotalKobo: Number(r.subtotal_kobo),
+  deliveryFeeKobo: Number(r.delivery_fee_kobo),
+  needsPrescription: r.needs_prescription,
+  createdAt: toIso(r.created_at),
+  items: r.items,
+  ...(audience === "buyer"
+    ? {
+        wholesaler: { name: r.business_name, slug: r.store_slug },
+        // The checkout total covers every order in the same payment, so it can be larger than this order.
+        checkout: { totalKobo: Number(r.total_kobo), buyerFeeKobo: Number(r.buyer_fee_kobo), subtotalKobo: Number(r.checkout_subtotal_kobo), deliveryKobo: Number(r.checkout_delivery_kobo) },
+      }
+    : { buyer: { name: r.buyer_name, phone: r.buyer_phone }, delivery: { address: r.delivery_address, city: r.delivery_city, phone: r.delivery_phone } }),
+});
+
+export async function buyerOrders(userId: string, page: number, pageSize: number) {
+  const { rows, total } = await listForBuyer(userId, pageSize, (page - 1) * pageSize);
+  return { items: rows.map((r) => toDto(r, "buyer")), total, page, pageSize };
+}
+
+export async function buyerOrder(userId: string, id: string) {
+  const row = await findForBuyer(userId, id);
+  if (!row) throw notFound("Order not found");
+  return { ...toDto(row, "buyer"), timeline: await timeline(row.payment_id) };
+}
+
+export async function wholesalerOrders(userId: string, page: number, pageSize: number) {
+  const { rows, total } = await listForWholesaler(userId, pageSize, (page - 1) * pageSize);
+  return { items: rows.map((r) => toDto(r, "wholesaler")), total, page, pageSize };
+}
+
+export async function wholesalerOrder(userId: string, id: string) {
+  const row = await findForWholesaler(userId, id);
+  if (!row) throw notFound("Order not found");
+  return toDto(row, "wholesaler");
+}
+
+const NEXT = { dispatched: "paid", delivered: "dispatched" } as const;
+
+// paid -> dispatched -> delivered, one step at a time and only by the wholesaler who owns the order.
+export async function moveOrder(userId: string, id: string, to: "dispatched" | "delivered") {
+  if (!(await advanceStatus(userId, id, NEXT[to], to))) {
+    throw conflict(`This order cannot be marked ${to} right now`, "invalid_transition");
+  }
+}

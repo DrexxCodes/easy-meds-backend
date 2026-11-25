@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Applies every migration to a scratch database (with stand-ins for the Supabase-only pieces) and runs rpc.test.sql and settlement.test.sql.
+# Connection comes from the usual libpq variables: PGHOST, PGPORT, PGUSER, PGPASSWORD. The user must be a superuser
+# on a server where it is fine to create and drop the database "easymeds_test". Needs Postgres 15 or newer.
+#   PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres ./run.sh
+set -euo pipefail
+cd "$(dirname "$0")"
+DB=easymeds_test
+psql -d postgres -v ON_ERROR_STOP=1 -q -c "DROP DATABASE IF EXISTS $DB" -c "CREATE DATABASE $DB"
+psql -d "$DB" -v ON_ERROR_STOP=1 -q -f stubs.sql
+for f in ../migrations/*.sql; do
+  echo "applying $(basename "$f")"
+  psql -d "$DB" -v ON_ERROR_STOP=1 -q -f "$f"
+done
+psql -d "$DB" -v ON_ERROR_STOP=1 -q -f rpc.test.sql
+psql -d "$DB" -v ON_ERROR_STOP=1 -q -f settlement.test.sql
+echo "SQL tests passed"

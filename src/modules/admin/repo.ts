@@ -1,24 +1,20 @@
-import type { Db } from "../../shared/db/pool.js";
+import { supabase } from "../../shared/supabase/client.js";
+import { likeEscape, unwrap, unwrapRows } from "../../shared/supabase/errors.js";
 
 type UserFilter = { role?: string; status?: string; q?: string };
 
-export async function listUsers(db: Db, f: UserFilter, limit: number, offset: number) {
-  const where: string[] = [];
-  const args: unknown[] = [];
-  if (f.role) { args.push(f.role); where.push(`u.role = $${args.length}`); }
-  if (f.status) { args.push(f.status); where.push(`u.status = $${args.length}`); }
-  if (f.q) {
-    args.push(`%${f.q}%`);
-    where.push(`(u.email ILIKE $${args.length} OR u.full_name ILIKE $${args.length} OR w.business_name ILIKE $${args.length} OR w.slug ILIKE $${args.length})`);
-  }
-  args.push(limit, offset);
-  const { rows } = await db.query(
-    `SELECT u.id, u.email, u.full_name, u.phone, u.role, u.admin_role, u.status, u.created_at,
-            w.business_name, w.slug
-       FROM users u LEFT JOIN wholesaler_profiles w ON w.user_id = u.id
-      ${where.length ? "WHERE " + where.join(" AND ") : ""}
-      ORDER BY u.created_at DESC LIMIT $${args.length - 1} OFFSET $${args.length}`,
-    args,
-  );
-  return rows;
+export async function listUsers(f: UserFilter, limit: number, offset: number) {
+  let query = supabase
+    .from("admin_users_v")
+    .select("id, email, full_name, phone, role, admin_role, status, created_at, business_name, slug, verification_status", { count: "exact" });
+  if (f.role) query = query.eq("role", f.role);
+  if (f.status) query = query.eq("status", f.status);
+  if (f.q) query = query.ilike("search_text", `%${likeEscape(f.q.toLowerCase())}%`);
+  const res = await query.order("created_at", { ascending: false }).range(offset, offset + limit - 1);
+  return { rows: unwrapRows(res), total: res.count ?? 0 };
+}
+
+// Status change and its audit row are one SQL function. Returns the status the account had before.
+export async function setStatusWithAudit(actorId: string, targetId: string, status: string, reason: string): Promise<string> {
+  return unwrap(await supabase.rpc("admin_set_status", { p_actor: actorId, p_target: targetId, p_status: status, p_reason: reason })) as string;
 }

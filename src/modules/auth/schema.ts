@@ -32,4 +32,5 @@ export type RegisterBody = z.infer<typeof registerBody>;
 
 export const loginBody = z.object({ email: z.string().trim().toLowerCase().pipe(z.email()), password: z.string().min(1).max(200) });
 export const resetRequestBody = z.object({ email: z.string().trim().toLowerCase().pipe(z.email()) });
+// "token" is the token_hash from the Supabase recovery email link (see the README for the email template).
 export const resetConfirmBody = z.object({ token: z.string().min(20).max(200), password: base.password });

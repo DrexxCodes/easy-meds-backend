@@ -1,18 +1,7 @@
-import type { Db } from "../../shared/db/pool.js";
-import { PRODUCT_SELECT } from "../catalog/repo.js";
+import { supabase } from "../../shared/supabase/client.js";
+import { likeEscape, unwrap, unwrapRows } from "../../shared/supabase/errors.js";
 import type { ProductRow } from "../catalog/types.js";
 import type { CreateProductBody, UpdateProductBody } from "./schema.js";
-
-export async function insertProduct(db: Db, wholesalerId: string, b: CreateProductBody) {
-  const { rows } = await db.query<{ id: string }>(
-    `INSERT INTO products (wholesaler_id, category_id, name, generic_name, description, pack_description,
-                           price_kobo, stock, expiry_date, drug_class, eligible_for_points, status)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-    [wholesalerId, b.categoryId ?? null, b.name, b.genericName ?? null, b.description ?? null, b.packDescription ?? null,
-     b.priceKobo, b.stock, b.expiryDate, b.drugClass, b.eligibleForPoints, b.status],
-  );
-  return rows[0]!.id;
-}
 
 const COLUMNS: Record<string, string> = {
   name: "name", genericName: "generic_name", description: "description", packDescription: "pack_description",
@@ -20,52 +9,48 @@ const COLUMNS: Record<string, string> = {
   drugClass: "drug_class", eligibleForPoints: "eligible_for_points", status: "status",
 };
 
-// Always scoped by wholesaler_id so one wholesaler can never touch another's product.
-export async function updateOwn(db: Db, wholesalerId: string, id: string, b: UpdateProductBody) {
-  const sets: string[] = [];
-  const args: unknown[] = [id, wholesalerId];
-  for (const [key, col] of Object.entries(COLUMNS)) {
-    const v = (b as Record<string, unknown>)[key];
-    if (v !== undefined) { args.push(v); sets.push(`${col} = $${args.length}`); }
-  }
-  if (!sets.length) return true;
-  const { rowCount } = await db.query(
-    `UPDATE products SET ${sets.join(", ")}, updated_at = now() WHERE id = $1 AND wholesaler_id = $2 AND status <> 'archived'`,
-    args,
+// Only the keys the caller sent, under column names. A key sent as null clears that column.
+function toColumns(b: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, col] of Object.entries(COLUMNS)) if (b[key] !== undefined) out[col] = b[key];
+  return out;
+}
+
+// Product and images are one SQL function, so a product never exists with half its images.
+export async function insertProduct(wholesalerId: string, b: CreateProductBody): Promise<string> {
+  const { imageKeys, ...fields } = b;
+  return unwrap(
+    await supabase.rpc("product_create", {
+      p_wholesaler: wholesalerId,
+      p_fields: { ...toColumns({ ...fields, categoryId: fields.categoryId ?? null, genericName: fields.genericName ?? null, description: fields.description ?? null, packDescription: fields.packDescription ?? null }) },
+      p_image_keys: imageKeys,
+    }),
+  ) as string;
+}
+
+// Always scoped by wholesaler_id inside the function, so one wholesaler can never touch another's product.
+// Raises not_found for a missing, foreign or archived product. imageKeys undefined leaves the images alone.
+export async function updateOwn(wholesalerId: string, id: string, b: UpdateProductBody) {
+  const { imageKeys, ...fields } = b;
+  unwrap(await supabase.rpc("product_update", { p_wholesaler: wholesalerId, p_id: id, p_fields: toColumns(fields), p_image_keys: imageKeys ?? null }));
+}
+
+export async function archiveOwn(wholesalerId: string, id: string): Promise<boolean> {
+  const rows = unwrapRows(
+    await supabase.from("products").update({ status: "archived", updated_at: new Date().toISOString() })
+      .eq("id", id).eq("wholesaler_id", wholesalerId).neq("status", "archived").select("id"),
   );
-  return rowCount === 1;
+  return rows.length === 1;
 }
 
-export async function archiveOwn(db: Db, wholesalerId: string, id: string) {
-  const { rowCount } = await db.query(
-    "UPDATE products SET status = 'archived', updated_at = now() WHERE id = $1 AND wholesaler_id = $2 AND status <> 'archived'",
-    [id, wholesalerId],
-  );
-  return rowCount === 1;
+export async function findOwn(wholesalerId: string, id: string): Promise<ProductRow | null> {
+  return unwrap(await supabase.from("product_listing_v").select("*").eq("id", id).eq("wholesaler_id", wholesalerId).maybeSingle<ProductRow>());
 }
 
-export async function replaceImages(db: Db, productId: string, keys: string[]) {
-  await db.query("DELETE FROM product_images WHERE product_id = $1", [productId]);
-  for (const [i, key] of keys.entries()) {
-    await db.query("INSERT INTO product_images (product_id, storage_key, position) VALUES ($1,$2,$3)", [productId, key, i]);
-  }
-}
-
-export async function findOwn(db: Db, wholesalerId: string, id: string) {
-  const { rows } = await db.query<ProductRow>(`${PRODUCT_SELECT} WHERE p.id = $1 AND p.wholesaler_id = $2`, [id, wholesalerId]);
-  return rows[0];
-}
-
-export async function listOwn(db: Db, wholesalerId: string, f: { status?: string; q?: string }, limit: number, offset: number) {
-  const args: unknown[] = [wholesalerId];
-  const where = ["p.wholesaler_id = $1", f.status ? "p.status = $2" : "p.status <> 'archived'"];
-  if (f.status) args.push(f.status);
-  if (f.q) { args.push(`%${f.q.replace(/[%_\\]/g, "\\$&")}%`); where.push(`p.name ILIKE $${args.length}`); }
-  args.push(limit, offset);
-  const { rows } = await db.query<ProductRow>(
-    `${PRODUCT_SELECT.replace("SELECT p.*,", "SELECT count(*) OVER() AS total, p.*,")}
-      WHERE ${where.join(" AND ")} ORDER BY p.created_at DESC LIMIT $${args.length - 1} OFFSET $${args.length}`,
-    args,
-  );
-  return rows;
+export async function listOwn(wholesalerId: string, f: { status?: string; q?: string }, limit: number, offset: number) {
+  let q = supabase.from("product_listing_v").select("*", { count: "exact" }).eq("wholesaler_id", wholesalerId);
+  q = f.status ? q.eq("status", f.status) : q.neq("status", "archived");
+  if (f.q) q = q.ilike("name", `%${likeEscape(f.q)}%`);
+  const res = await q.order("created_at", { ascending: false }).range(offset, offset + limit - 1);
+  return { rows: unwrapRows(res) as ProductRow[], total: res.count ?? 0 };
 }

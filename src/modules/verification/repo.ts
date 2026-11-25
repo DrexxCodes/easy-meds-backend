@@ -1,54 +1,33 @@
-import type { Db } from "../../shared/db/pool.js";
+import { supabase } from "../../shared/supabase/client.js";
+import { unwrap, unwrapRows } from "../../shared/supabase/errors.js";
 import type { VerificationKind, VerificationRow, VerificationStatus } from "./types.js";
 
-export async function latestForUser(db: Db, userId: string): Promise<VerificationRow | undefined> {
-  return (
-    await db.query<VerificationRow>(
-      "SELECT * FROM verification_submissions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1",
-      [userId],
-    )
-  ).rows[0];
-}
-
-export async function insertSubmission(
-  db: Db,
-  s: { userId: string; kind: VerificationKind; number: string; documentKey?: string | null },
-) {
-  await db.query(
-    "INSERT INTO verification_submissions (user_id, kind, number, document_key) VALUES ($1,$2,$3,$4)",
-    [s.userId, s.kind, s.number, s.documentKey ?? null],
+export async function latestForUser(userId: string): Promise<VerificationRow | null> {
+  return unwrap(
+    await supabase.from("verification_submissions").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(1).maybeSingle<VerificationRow>(),
   );
 }
 
-export async function findForUpdate(db: Db, id: string): Promise<VerificationRow | undefined> {
-  return (await db.query<VerificationRow>("SELECT * FROM verification_submissions WHERE id = $1 FOR UPDATE", [id])).rows[0];
+export async function findById(id: string): Promise<VerificationRow | null> {
+  return unwrap(await supabase.from("verification_submissions").select("*").eq("id", id).maybeSingle<VerificationRow>());
 }
 
-export async function setDecision(db: Db, id: string, status: VerificationStatus, reason: string | null, reviewerId: string) {
-  await db.query(
-    "UPDATE verification_submissions SET status=$2, reason=$3, reviewed_by=$4, reviewed_at=now() WHERE id=$1",
-    [id, status, reason, reviewerId],
-  );
+// One transaction: checks nothing is already in review, keeps the profile number in step, adds the submission.
+export async function resubmitAtomic(s: { userId: string; kind: VerificationKind; number: string; documentKey?: string }) {
+  unwrap(await supabase.rpc("verification_resubmit", { p_user: s.userId, p_kind: s.kind, p_number: s.number, p_document_key: s.documentKey ?? null }));
 }
 
-export async function listByStatus(db: Db, status: VerificationStatus, limit: number, offset: number) {
-  const { rows } = await db.query(
-    `SELECT v.id, v.user_id, v.kind, v.number, v.document_key, v.status, v.reason, v.created_at,
-            u.email, u.full_name, u.phone, u.role
-       FROM verification_submissions v JOIN users u ON u.id = v.user_id
-      WHERE v.status = $1 ORDER BY v.created_at ASC LIMIT $2 OFFSET $3`,
-    [status, limit, offset],
-  );
-  return rows;
+// One transaction: moves the submission (only if it is still in `expected`), updates the account status and writes the audit row.
+export async function decideAtomic(reviewerId: string, id: string, expected: VerificationStatus, decision: VerificationStatus, reason: string | null) {
+  unwrap(await supabase.rpc("verification_decide", { p_reviewer: reviewerId, p_id: id, p_expected: expected, p_decision: decision, p_reason: reason }));
 }
 
-// Keeps the profile's regulatory number in step with the newest submission.
-export async function updateProfileNumber(db: Db, userId: string, kind: VerificationKind, number: string) {
-  if (kind === "pcn") {
-    await db.query("UPDATE buyer_profiles SET pcn_number = $2 WHERE user_id = $1", [userId, number]);
-  } else if (kind === "cac") {
-    await db.query("UPDATE wholesaler_profiles SET cac_number = $2 WHERE user_id = $1", [userId, number]);
-  } else {
-    await db.query("UPDATE wholesaler_profiles SET premises_number = $2 WHERE user_id = $1", [userId, number]);
-  }
+export async function listByStatus(status: VerificationStatus, limit: number, offset: number) {
+  const res = await supabase
+    .from("verification_queue_v")
+    .select("id, user_id, kind, number, document_key, status, reason, created_at, email, full_name, phone, role, business_name, slug", { count: "exact" })
+    .eq("status", status)
+    .order("created_at", { ascending: true })
+    .range(offset, offset + limit - 1);
+  return { rows: unwrapRows(res), total: res.count ?? 0 };
 }

@@ -14,15 +14,17 @@ export type Permission =
   | "settings.view"
   | "settings.edit"
   | "audit.view"
-  | "catalog.manage";
+  | "catalog.manage"
+  | "payments.view"
+  | "withdrawals.view";
 
 // One map shared by the API guards. The web app mirrors it from /auth/me.
 export const ADMIN_PERMISSIONS: Record<AdminRole, readonly Permission[]> = {
   super_admin: [
     "users.view", "users.status", "users.reset", "verification.review",
-    "settings.view", "settings.edit", "audit.view", "catalog.manage",
+    "settings.view", "settings.edit", "audit.view", "catalog.manage", "payments.view", "withdrawals.view",
   ],
-  finance: ["users.view", "settings.view"],
+  finance: ["users.view", "settings.view", "payments.view", "withdrawals.view"],
   support: ["users.view", "users.reset"],
   verifier: ["users.view", "verification.review"],
 };

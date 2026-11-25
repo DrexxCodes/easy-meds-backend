@@ -1,20 +1,26 @@
-import type { Db } from "../../shared/db/pool.js";
-import type { SettingsRow } from "./types.js";
+import { supabase } from "../../shared/supabase/client.js";
+import { unwrap, unwrapOne } from "../../shared/supabase/errors.js";
 import type { UpdateSettingsBody } from "./schema.js";
+import type { SettingsRow } from "./types.js";
 
-export async function getCurrentRow(db: Db): Promise<SettingsRow> {
-  const { rows } = await db.query<SettingsRow>("SELECT * FROM platform_settings ORDER BY version DESC LIMIT 1");
-  return rows[0]!;
+export async function getCurrentRow(): Promise<SettingsRow> {
+  return unwrapOne(await supabase.from("platform_settings").select("*").order("version", { ascending: false }).limit(1).single<SettingsRow>());
 }
 
-// Settings rows are never updated: each save is a new version.
-export async function insertVersion(db: Db, version: number, s: UpdateSettingsBody, changedBy: string) {
-  await db.query(
-    `INSERT INTO platform_settings
-      (version, buyer_fee_bps, buyer_fee_flat_kobo, withdrawal_fee_bps, withdrawal_fee_flat_kobo,
-       delivery_fee_kobo, hold_hours, coins_per_naira, reserved_slugs, changed_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-    [version, s.buyerFeeBps, s.buyerFeeFlatKobo, s.withdrawalFeeBps, s.withdrawalFeeFlatKobo,
-     s.deliveryFeeKobo, s.holdHours, s.coinsPerNaira, s.reservedSlugs, changedBy],
+// Settings rows are never updated: each save is a new version. The row and its audit entry commit together.
+// A concurrent save of the same version fails with a unique violation on the version column.
+export async function publishVersion(version: number, s: UpdateSettingsBody, changedBy: string, audit: Record<string, unknown>) {
+  unwrap(
+    await supabase.rpc("settings_publish", {
+      p_actor: changedBy,
+      p_version: version,
+      p_settings: {
+        buyer_fee_bps: s.buyerFeeBps, buyer_fee_flat_kobo: s.buyerFeeFlatKobo,
+        withdrawal_fee_bps: s.withdrawalFeeBps, withdrawal_fee_flat_kobo: s.withdrawalFeeFlatKobo,
+        delivery_fee_kobo: s.deliveryFeeKobo, hold_hours: s.holdHours, coins_per_naira: s.coinsPerNaira,
+        reserved_slugs: s.reservedSlugs,
+      },
+      p_audit: audit,
+    }),
   );
 }

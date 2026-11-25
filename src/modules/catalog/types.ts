@@ -1,16 +1,18 @@
+// A row of product_listing_v.
 export type ProductRow = {
   id: string;
   name: string;
   generic_name: string | null;
   description: string | null;
   pack_description: string | null;
-  price_kobo: string;
+  price_kobo: number;
   stock: number;
   expiry_date: string;
   drug_class: "otc" | "prescription" | "controlled";
   eligible_for_points: boolean;
   status: "draft" | "active" | "archived";
-  created_at: Date;
+  created_at: string;
+  updated_at: string;
   category_id: string | null;
   category_name: string | null;
   category_slug: string | null;
@@ -19,7 +21,7 @@ export type ProductRow = {
   store_slug: string;
   city: string | null;
   image_keys: string[];
-  total?: string;
+  is_public: boolean;
 };
 
 export type ProductDto = {

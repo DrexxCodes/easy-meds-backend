@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { IMAGE_TYPES, MAX_IMAGE_BYTES } from "../../shared/storage/s3.js";
+import { IMAGE_TYPES, MAX_IMAGE_BYTES } from "../../shared/storage/product-images.js";
 import { plainText } from "../../shared/security/plain-text.js";
 import { pageQuery } from "../../shared/validation/parse.js";
 

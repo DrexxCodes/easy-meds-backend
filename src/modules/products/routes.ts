@@ -32,7 +32,7 @@ export async function productRoutes(app: FastifyInstance) {
   });
 
   app.post("/uploads/product-image", write, async (req) => {
-    const { contentType, size } = uploadBody.parse(req.body);
-    return imageUploadUrl(auth(req).userId, contentType, size);
+    const { contentType } = uploadBody.parse(req.body);
+    return imageUploadUrl(auth(req).userId, contentType);
   });
 }

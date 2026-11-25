@@ -1,7 +1,10 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { pool } from "../db/pool.js";
+import { ACCESS_COOKIE } from "../../config/constants.js";
 import { forbidden, unauthorized } from "../errors/app-error.js";
 import { adminCan, type AccountStatus, type AdminRole, type Permission, type UserRole } from "../permissions/roles.js";
+import { supabase } from "../supabase/client.js";
+import { unwrap } from "../supabase/errors.js";
+import { userIdFromToken } from "../supabase/session.js";
 
 export type AuthContext = {
   userId: string;
@@ -16,29 +19,19 @@ declare module "fastify" {
   }
 }
 
-declare module "@fastify/jwt" {
-  interface FastifyJWT {
-    payload: { sub: string; role: UserRole };
-    user: { sub: string; role: UserRole };
-  }
-}
-
-// Verifies the cookie token, then reads the live account row so a suspension or block
+// Verifies the Supabase access token in the cookie, then reads the live account row so a suspension or block
 // takes effect on the next request instead of waiting for the token to expire.
 export async function authenticate(req: FastifyRequest, _reply: FastifyReply) {
-  try {
-    await req.jwtVerify({ onlyCookie: true });
-  } catch {
-    throw unauthorized();
-  }
-  const { rows } = await pool.query<{ role: UserRole; admin_role: AdminRole | null; status: AccountStatus }>(
-    "SELECT role, admin_role, status FROM users WHERE id = $1",
-    [req.user.sub],
+  const token = req.cookies[ACCESS_COOKIE];
+  const userId = token ? await userIdFromToken(token) : null;
+  if (!userId) throw unauthorized();
+
+  const row = unwrap(
+    await supabase.from("users").select("role, admin_role, status").eq("id", userId).maybeSingle<{ role: UserRole; admin_role: AdminRole | null; status: AccountStatus }>(),
   );
-  const row = rows[0];
   if (!row) throw unauthorized();
   if (row.status === "blocked") throw forbidden("This account is blocked", "account_blocked");
-  req.auth = { userId: req.user.sub, role: row.role, adminRole: row.admin_role, status: row.status };
+  req.auth = { userId, role: row.role, adminRole: row.admin_role, status: row.status };
 }
 
 export const requireRole = (...roles: UserRole[]) =>

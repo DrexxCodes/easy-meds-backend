@@ -1,20 +1,13 @@
-import type { FastifyInstance, FastifyReply } from "fastify";
-import { ACCESS_TOKEN_TTL_SECONDS, REFRESH_COOKIE } from "../../config/constants.js";
-import { isProd } from "../../config/env.js";
+import type { FastifyInstance } from "fastify";
+import { ACCESS_COOKIE, REFRESH_COOKIE } from "../../config/constants.js";
 import { unauthorized } from "../../shared/errors/app-error.js";
 import { clearSessionCookies, setSessionCookies } from "./cookies.js";
 import { loginBody, registerBody, resetConfirmBody, resetRequestBody } from "./schema.js";
-import { confirmReset, endSession, login, register, requestReset, rotateSession, startSession } from "./service.js";
-import type { UserRole } from "../../shared/permissions/roles.js";
+import { confirmReset, endSession, login, register, requestReset, rotateSession } from "./service.js";
 
 const limit = (max: number, timeWindow: string) => ({ config: { rateLimit: { max, timeWindow } } });
 
 export async function authRoutes(app: FastifyInstance) {
-  const issue = async (reply: FastifyReply, user: { id: string; role: UserRole }, refresh: string) => {
-    const access = app.jwt.sign({ sub: user.id, role: user.role }, { expiresIn: ACCESS_TOKEN_TTL_SECONDS });
-    setSessionCookies(reply, access, refresh);
-  };
-
   app.post("/auth/register", limit(10, "1 hour"), async (req, reply) => {
     const userId = await register(registerBody.parse(req.body));
     return reply.status(201).send({ id: userId, status: "pending" });
@@ -22,8 +15,8 @@ export async function authRoutes(app: FastifyInstance) {
 
   app.post("/auth/login", limit(8, "1 minute"), async (req, reply) => {
     const { email, password } = loginBody.parse(req.body);
-    const user = await login(email, password);
-    await issue(reply, user, await startSession(user.id));
+    const { user, tokens } = await login(email, password);
+    setSessionCookies(reply, tokens);
     return { id: user.id, role: user.role, status: user.status };
   });
 
@@ -31,8 +24,8 @@ export async function authRoutes(app: FastifyInstance) {
     const raw = req.cookies[REFRESH_COOKIE];
     if (!raw) throw unauthorized();
     try {
-      const { user, refreshToken } = await rotateSession(raw);
-      await issue(reply, user, refreshToken);
+      const { tokens } = await rotateSession(raw);
+      setSessionCookies(reply, tokens);
       return { ok: true };
     } catch (err) {
       clearSessionCookies(reply);
@@ -41,8 +34,7 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   app.post("/auth/logout", async (req, reply) => {
-    const raw = req.cookies[REFRESH_COOKIE];
-    if (raw) await endSession(raw);
+    await endSession(req.cookies[ACCESS_COOKIE], req.cookies[REFRESH_COOKIE]).catch((err) => req.log.warn({ err }, "logout could not reach Supabase"));
     clearSessionCookies(reply);
     return { ok: true };
   });
@@ -50,8 +42,8 @@ export async function authRoutes(app: FastifyInstance) {
   // Always answers the same way so the endpoint cannot be used to discover which emails exist.
   app.post("/auth/reset-password", limit(5, "1 hour"), async (req) => {
     const { email } = resetRequestBody.parse(req.body);
-    const result = await requestReset(email);
-    if (result && !isProd) req.log.info({ resetToken: result.token }, "dev only: password reset token");
+    const failure = await requestReset(email).catch((err) => String(err));
+    if (failure) req.log.warn({ failure }, "password reset email not sent");
     return { ok: true };
   });
 

@@ -10,6 +10,6 @@ export type VerificationRow = {
   status: VerificationStatus;
   reason: string | null;
   reviewed_by: string | null;
-  reviewed_at: Date | null;
-  created_at: Date;
+  reviewed_at: string | null;
+  created_at: string;
 };

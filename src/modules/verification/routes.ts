@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { authenticate, auth, requireAdmin, requireRole } from "../../shared/guards/auth.js";
-import { offsetOf, uuidParam } from "../../shared/validation/parse.js";
+import { offsetOf, paged, uuidParam } from "../../shared/validation/parse.js";
 import { decide, getMine, queue, resubmit } from "./service.js";
 import { decisionBody, queueQuery, resubmitBody } from "./schema.js";
 
@@ -18,7 +18,8 @@ export async function verificationRoutes(app: FastifyInstance) {
   // Reviewer routes (admin and verifier). Verification is by hand: the PCN, CAC and Premises portals have no API.
   app.get("/admin/verifications", { preHandler: [authenticate, requireAdmin("verification.review")] }, async (req) => {
     const q = queueQuery.parse(req.query);
-    return { items: await queue(q.status, q.pageSize, offsetOf(q)) };
+    const { rows, total } = await queue(q.status, q.pageSize, offsetOf(q));
+    return paged(rows, total, q.page, q.pageSize);
   });
 
   app.post("/admin/verifications/:id/decision", { preHandler: [authenticate, requireAdmin("verification.review")] }, async (req) => {
