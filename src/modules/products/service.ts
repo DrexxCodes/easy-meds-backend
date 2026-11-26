@@ -2,6 +2,7 @@ import { badRequest, notFound } from "../../shared/errors/app-error.js";
 import { presignProductImage } from "../../shared/storage/product-images.js";
 import { mapAppCode } from "../../shared/supabase/errors.js";
 import { lagosDate } from "../../shared/time/lagos.js";
+import { isActiveCategory } from "../categories/repo.js";
 import { toProductDto } from "../catalog/dto.js";
 import { archiveOwn, findOwn, insertProduct, listOwn, updateOwn } from "./repo.js";
 import type { CreateProductBody, UpdateProductBody } from "./schema.js";
@@ -17,7 +18,13 @@ function checkExpiry(expiryDate: string, status?: string) {
   }
 }
 
+// Wholesalers can only sell in categories the super admin has switched on.
+async function checkCategory(categoryId: string) {
+  if (!(await isActiveCategory(categoryId))) throw badRequest("Choose one of the available categories", "bad_category");
+}
+
 export async function createProduct(wholesalerId: string, body: CreateProductBody) {
+  await checkCategory(body.categoryId);
   checkImageKeys(wholesalerId, body.imageKeys);
   checkExpiry(body.expiryDate, body.status);
   return insertProduct(wholesalerId, body);
@@ -27,6 +34,8 @@ export async function updateProduct(wholesalerId: string, id: string, body: Upda
   const current = await findOwn(wholesalerId, id);
   if (!current || current.status === "archived") throw notFound("Product not found");
   if (body.imageKeys) checkImageKeys(wholesalerId, body.imageKeys);
+  // A drug may stay in a category that was switched off later. Moving it into one needs the category to be on.
+  if (body.categoryId && body.categoryId !== current.category_id) await checkCategory(body.categoryId);
   checkExpiry(body.expiryDate ?? current.expiry_date.slice(0, 10), body.status ?? current.status);
   try {
     await updateOwn(wholesalerId, id, body);

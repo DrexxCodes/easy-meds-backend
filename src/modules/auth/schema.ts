@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { NIGERIAN_STATES } from "../../config/nigeria.js";
 import { plainText } from "../../shared/security/plain-text.js";
 import { regNumber } from "../verification/schema.js";
 
@@ -22,7 +23,9 @@ export const registerBody = z.discriminatedUnion("role", [
     ...base,
     role: z.literal("wholesaler"),
     businessName: plainText(120, 2),
-    city: plainText(60).optional(),
+    state: z.enum(NIGERIAN_STATES, "Choose your state"),
+    city: plainText(60, 2),
+    address: plainText(200, 5),
     slug: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/, "3 to 30 letters, numbers or dashes"),
     registrationKind: z.enum(["cac", "premises"]),
     registrationNumber: regNumber,

@@ -14,6 +14,8 @@ export type NewAccount = {
   businessName?: string;
   slug?: string;
   city?: string;
+  state?: string;
+  address?: string;
 };
 
 // Creates the profile rows and the first review submission in one transaction, for a user that already exists in Supabase Auth.
@@ -30,6 +32,8 @@ export async function createAccountRows(a: NewAccount): Promise<void> {
       p_business_name: a.businessName ?? null,
       p_slug: a.slug ?? null,
       p_city: a.city ?? null,
+      p_state: a.state ?? null,
+      p_address: a.address ?? null,
     }),
   );
 }

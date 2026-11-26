@@ -28,7 +28,7 @@ function toAccount(id: string, body: RegisterBody): NewAccount {
   }
   return {
     ...common, role: "wholesaler", kind: body.registrationKind, number: normaliseRegNumber(body.registrationNumber),
-    businessName: body.businessName, slug: body.slug, city: body.city,
+    businessName: body.businessName, slug: body.slug, city: body.city, state: body.state, address: body.address,
   };
 }
 

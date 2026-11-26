@@ -6,7 +6,7 @@ import type { CreateProductBody, UpdateProductBody } from "./schema.js";
 const COLUMNS: Record<string, string> = {
   name: "name", genericName: "generic_name", description: "description", packDescription: "pack_description",
   categoryId: "category_id", priceKobo: "price_kobo", stock: "stock", expiryDate: "expiry_date",
-  drugClass: "drug_class", eligibleForPoints: "eligible_for_points", status: "status",
+  drugClass: "drug_class", status: "status",
 };
 
 // Only the keys the caller sent, under column names. A key sent as null clears that column.
@@ -22,7 +22,7 @@ export async function insertProduct(wholesalerId: string, b: CreateProductBody):
   return unwrap(
     await supabase.rpc("product_create", {
       p_wholesaler: wholesalerId,
-      p_fields: { ...toColumns({ ...fields, categoryId: fields.categoryId ?? null, genericName: fields.genericName ?? null, description: fields.description ?? null, packDescription: fields.packDescription ?? null }) },
+      p_fields: { ...toColumns({ ...fields, genericName: fields.genericName ?? null, description: fields.description ?? null, packDescription: fields.packDescription ?? null }) },
       p_image_keys: imageKeys,
     }),
   ) as string;

@@ -103,11 +103,13 @@ BEGIN
   ------------------------------------------------------------------ hold release is bookkeeping for the trail
   ASSERT pg_temp.trail('ezm-1764000000000-SA1') = 'initialized,success,held', 'before release: ' || pg_temp.trail('ezm-1764000000000-SA1');
   n := payments_release_holds(500);
-  ASSERT n = 2, 'two payments matured: ' || n;
+  -- >= because rpc.test.sql leaves a payment with a fixed 2026-11-25 date that matures as the calendar moves on.
+  ASSERT n >= 2, 'two payments matured: ' || n;
   ASSERT pg_temp.trail('ezm-1764000000000-SA1') = 'initialized,success,held,payable', 'payable event added';
   ASSERT pg_temp.latest('ezm-1764000000002-SA3') = 'held', 'a payment still inside its hold stays held';
   ASSERT payments_release_holds(500) = 0, 'second run releases nothing';
-  ASSERT (SELECT count(*) FROM payment_events WHERE status = 'payable') = 2, 'no duplicate payable events';
+  ASSERT (SELECT count(*) FROM payment_events WHERE status = 'payable' AND payment_id IN (SELECT id FROM payments WHERE ref IN ('ezm-1764000000000-SA1', 'ezm-1764000000001-SA2'))) = 2, 'no duplicate payable events';
+  ASSERT (SELECT max(c) FROM (SELECT count(*) AS c FROM payment_events WHERE status = 'payable' GROUP BY payment_id) x) = 1, 'at most one payable event per payment';
 
   ------------------------------------------------------------------ bank accounts
   INSERT INTO bank_accounts (wholesaler_id, bank_code, bank_name, account_number, account_name, recipient_code)

@@ -19,9 +19,9 @@ export async function findPublicById(id: string): Promise<ProductRow | null> {
   return unwrap(await supabase.from("product_listing_v").select("*").eq("id", id).eq("is_public", true).maybeSingle<ProductRow>());
 }
 
-export type StoreRow = { business_name: string; slug: string; city: string | null; about: string | null; product_count: number };
+export type StoreRow = { business_name: string; slug: string; state: string | null; city: string | null; address: string | null; about: string | null; product_count: number; logo_key: string | null; cover_key: string | null };
 
 // Only verified wholesalers have a store row, so unverified, suspended and blocked stores resolve to nothing.
 export async function findStore(slug: string): Promise<StoreRow | null> {
-  return unwrap(await supabase.from("store_public_v").select("business_name, slug, city, about, product_count").eq("slug", slug).maybeSingle<StoreRow>());
+  return unwrap(await supabase.from("store_public_v").select("business_name, slug, state, city, address, about, product_count, logo_key, cover_key").eq("slug", slug).maybeSingle<StoreRow>());
 }

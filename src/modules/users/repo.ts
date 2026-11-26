@@ -13,13 +13,13 @@ export async function findByEmail(email: string): Promise<UserRow | null> {
 }
 
 type BuyerProfile = { pcn_number: string; business_name: string | null };
-type WholesalerProfile = { business_name: string; slug: string; cac_number: string | null; premises_number: string | null; city: string | null; about: string | null };
+type WholesalerProfile = { business_name: string; slug: string; cac_number: string | null; premises_number: string | null; state: string | null; city: string | null; address: string | null; about: string | null; logo_key: string | null; cover_key: string | null };
 
 // Whichever profile applies to the user, flattened. Fields for the other role are null.
 export async function getProfile(id: string) {
   const [buyer, wholesaler] = await Promise.all([
     supabase.from("buyer_profiles").select("pcn_number, business_name").eq("user_id", id).maybeSingle<BuyerProfile>(),
-    supabase.from("wholesaler_profiles").select("business_name, slug, cac_number, premises_number, city, about").eq("user_id", id).maybeSingle<WholesalerProfile>(),
+    supabase.from("wholesaler_profiles").select("business_name, slug, cac_number, premises_number, state, city, address, about, logo_key, cover_key").eq("user_id", id).maybeSingle<WholesalerProfile>(),
   ]);
   const b = unwrap(buyer);
   const w = unwrap(wholesaler);
@@ -30,7 +30,11 @@ export async function getProfile(id: string) {
     slug: w?.slug ?? null,
     cac_number: w?.cac_number ?? null,
     premises_number: w?.premises_number ?? null,
+    state: w?.state ?? null,
     city: w?.city ?? null,
+    address: w?.address ?? null,
     about: w?.about ?? null,
+    logo_key: w?.logo_key ?? null,
+    cover_key: w?.cover_key ?? null,
   };
 }

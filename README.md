@@ -15,6 +15,7 @@ pnpm dev
 pnpm test                 # unit tests for pure logic
 pnpm test:sql             # migrations and SQL functions against a scratch Postgres (see below)
 pnpm typecheck
+pnpm seed:categories      # adds the starting categories; safe to run again
 ```
 
 ## How Supabase is used
@@ -117,8 +118,10 @@ supabase/tests/        SQL behaviour tests
 | `GET /admin/audit-log` | super admin |
 | `GET /categories`, `/products`, `/products/:id`, `/stores/:slug`, `/stores/:slug/products` | public |
 | `POST /products`, `PATCH /products/:id`, `DELETE /products/:id`, `POST /uploads/product-image` | verified wholesaler |
-| `GET /wholesaler/products`, `GET /wholesaler/products/:id`, `PATCH /wholesaler/store` | wholesaler |
-| `GET/POST /admin/categories`, `PATCH /admin/categories/:id` | super admin |
+| `GET /wholesaler/products`, `GET /wholesaler/products/:id`, `PATCH /wholesaler/store` (state, city, address, about, logoKey, coverKey) | wholesaler |
+| `POST /uploads/store-image`, `GET /wholesaler/overview?range=` | wholesaler |
+| `GET/POST /admin/categories`, `PATCH /admin/categories/:id` (name, order, active, `loyaltyPolicy`) | super admin |
+| `GET /admin/products`, `PATCH /admin/products/:id/loyalty` | super admin |
 | `GET /cart`, `PUT /cart/items`, `DELETE /cart` | customer (writes need verified) |
 | `GET /checkout/preview?tierId=`, `POST /checkout` (optional `tierId`), `POST /checkout/verify`, `GET /checkout/status/:ref` | verified customer |
 | `POST /webhooks/paystack` | Paystack only (signature checked) |
@@ -139,6 +142,16 @@ supabase/tests/        SQL behaviour tests
 Product list query: `q`, `category` (slug), `sort` (`recent`, `price_asc`, `price_desc`), `page`, `pageSize`.
 
 Errors are always `{ error: { code, message, fields? } }`.
+
+## Categories and loyalty coins
+
+- Run `pnpm seed:categories` once after the migrations. It adds the starting list from `src/config/categories.ts` and never touches a category that already exists, so the super admin can rename, reorder, hide or add categories afterwards in the admin dashboard.
+- Wholesalers pick from active categories only. They do not control loyalty coins. Every drug starts with coins off.
+- The super admin decides per drug, or sets a whole category to `always_on` / `always_off`. A category policy overrides the drug's own switch (`product_listing_v` and `cart_lines_v` compute the effective flag).
+
+## Store look
+
+Each wholesaler can upload a logo and a cover photo (2 MB, JPG/PNG/WebP, stored under `stores/<id>/`). With no logo the frontend draws one from the business name; with no cover it uses the default green image.
 
 ## Rules worth knowing
 

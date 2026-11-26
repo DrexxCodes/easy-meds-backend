@@ -20,8 +20,10 @@ export type ProductRow = {
   business_name: string;
   store_slug: string;
   city: string | null;
+  store_state: string | null;
   image_keys: string[];
   is_public: boolean;
+  store_logo_key: string | null;
 };
 
 export type ProductDto = {
@@ -39,6 +41,6 @@ export type ProductDto = {
   category: { id: string; name: string; slug: string } | null;
   images: string[];
   imageKeys: string[];
-  supplier: { name: string; slug: string; city: string | null };
+  supplier: { name: string; slug: string; city: string | null; state: string | null; logoUrl: string | null };
   createdAt: string;
 };

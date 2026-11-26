@@ -23,3 +23,17 @@ export async function presignProductImage(wholesalerId: string, contentType: str
   if (error || !data) throw new AppError(502, "storage_unavailable", "Image storage is not available right now");
   return { key, uploadUrl: data.signedUrl, publicUrl: assetUrl(key) };
 }
+
+export const STORE_IMAGE_KINDS = ["logo", "cover"] as const;
+export type StoreImageKind = (typeof STORE_IMAGE_KINDS)[number];
+
+// Same bucket and limits as product photos, under the wholesaler's own stores/ folder. The kind is part of the file
+// name so a key can be checked later: only a key this wholesaler was handed for that kind can be saved as it.
+export async function presignStoreImage(wholesalerId: string, kind: StoreImageKind, contentType: string) {
+  const key = `${storeKeyPrefix(wholesalerId, kind)}${randomUUID()}.${EXT[contentType]}`;
+  const { data, error } = await bucket().createSignedUploadUrl(key);
+  if (error || !data) throw new AppError(502, "storage_unavailable", "Image storage is not available right now");
+  return { key, uploadUrl: data.signedUrl, publicUrl: assetUrl(key) };
+}
+
+export const storeKeyPrefix = (wholesalerId: string, kind: StoreImageKind) => `stores/${wholesalerId}/${kind}-`;

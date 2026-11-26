@@ -4,6 +4,7 @@ import { ADMIN_PERMISSIONS } from "../../shared/permissions/roles.js";
 import { notFound } from "../../shared/errors/app-error.js";
 import { findById, getProfile } from "./repo.js";
 import { latestForUser } from "../verification/repo.js";
+import { assetUrl } from "../../shared/storage/product-images.js";
 
 export async function userRoutes(app: FastifyInstance) {
   app.get("/me", { preHandler: [authenticate] }, async (req) => {
@@ -11,6 +12,7 @@ export async function userRoutes(app: FastifyInstance) {
     const user = await findById(userId);
     if (!user) throw notFound();
     const [profile, verification] = await Promise.all([getProfile(userId), latestForUser(userId)]);
+    const { logo_key, cover_key, ...rest } = profile;
     return {
       id: user.id,
       email: user.email,
@@ -20,7 +22,7 @@ export async function userRoutes(app: FastifyInstance) {
       adminRole: user.admin_role,
       status: user.status,
       permissions: user.admin_role ? ADMIN_PERMISSIONS[user.admin_role] : [],
-      profile,
+      profile: { ...rest, logo_url: logo_key ? assetUrl(logo_key) : null, cover_url: cover_key ? assetUrl(cover_key) : null },
       verification: verification ? { status: verification.status, reason: verification.reason, kind: verification.kind } : null,
     };
   });

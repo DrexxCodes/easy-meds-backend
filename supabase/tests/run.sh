@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Applies every migration to a scratch database (with stand-ins for the Supabase-only pieces) and runs rpc.test.sql, settlement.test.sql and loyalty.test.sql.
+# Applies every migration to a scratch database (with stand-ins for the Supabase-only pieces) and runs rpc.test.sql, settlement.test.sql, loyalty.test.sql, storefront.test.sql and location.test.sql.
 # Connection comes from the usual libpq variables: PGHOST, PGPORT, PGUSER, PGPASSWORD. The user must be a superuser
 # on a server where it is fine to create and drop the database "easymeds_test". Needs Postgres 15 or newer.
 #   PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres ./run.sh
@@ -15,4 +15,6 @@ done
 psql -d "$DB" -v ON_ERROR_STOP=1 -q -f rpc.test.sql
 psql -d "$DB" -v ON_ERROR_STOP=1 -q -f settlement.test.sql
 psql -d "$DB" -v ON_ERROR_STOP=1 -q -f loyalty.test.sql
+psql -d "$DB" -v ON_ERROR_STOP=1 -q -f storefront.test.sql
+psql -d "$DB" -v ON_ERROR_STOP=1 -q -f location.test.sql
 echo "SQL tests passed"

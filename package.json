@@ -1,6 +1,6 @@
 {
   "name": "easy-meds-api",
-  "version": "0.7.1",
+  "version": "0.9.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test \"src/**/*.test.ts\"",
     "seed:admin": "tsx --env-file=.env src/scripts/seed-admin.ts",
+    "seed:categories": "tsx --env-file=.env src/scripts/seed-categories.ts",
     "dev:paystack": "tsx --env-file=.env src/scripts/fake-paystack.ts",
     "backfill:auth": "tsx --env-file=.env src/scripts/backfill-auth-users.ts",
     "test:sql": "bash supabase/tests/run.sh"

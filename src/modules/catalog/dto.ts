@@ -18,7 +18,7 @@ export function toProductDto(r: ProductRow): ProductDto {
     category: r.category_id ? { id: r.category_id, name: r.category_name!, slug: r.category_slug! } : null,
     images: r.image_keys.map(assetUrl),
     imageKeys: r.image_keys,
-    supplier: { name: r.business_name, slug: r.store_slug, city: r.city },
+    supplier: { name: r.business_name, slug: r.store_slug, city: r.city, state: r.store_state, logoUrl: r.store_logo_key ? assetUrl(r.store_logo_key) : null },
     createdAt: toIso(r.created_at),
   };
 }

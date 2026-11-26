@@ -8,12 +8,11 @@ const fields = {
   genericName: plainText(150).nullable(),
   description: plainText(2000).nullable(),
   packDescription: plainText(150).nullable(),
-  categoryId: z.uuid().nullable(),
+  categoryId: z.uuid(),
   priceKobo: z.number().int().min(100).max(10_000_000_000),
   stock: z.number().int().min(0).max(10_000_000),
   expiryDate: z.iso.date(),
   drugClass: z.enum(["otc", "prescription", "controlled"]),
-  eligibleForPoints: z.boolean(),
   status: z.enum(["draft", "active"]),
   imageKeys: z.array(z.string().max(300)).max(5),
 };
@@ -26,9 +25,9 @@ export const createProductBody = z.object({
   genericName: fields.genericName.optional(),
   description: fields.description.optional(),
   packDescription: fields.packDescription.optional(),
-  categoryId: fields.categoryId.optional(),
+  // Required: a drug is sold in one of the categories the super admin maintains.
+  categoryId: fields.categoryId,
   drugClass: fields.drugClass.default("otc"),
-  eligibleForPoints: fields.eligibleForPoints.default(true),
   status: fields.status.default("draft"),
   imageKeys: fields.imageKeys.default([]),
 });

@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.9.1 - 2026-11-28
+
+### Fixed
+- Browsers could not call any PATCH, PUT or DELETE endpoint (store profile, product edit and archive, admin edits, order status, settings). `@fastify/cors` only allows GET, HEAD and POST unless `methods` is set, so the preflight request returned 204 but the browser then refused to send the real request. The allowed methods are now listed, and the CORS options live in `src/shared/http/cors.ts` with `src/shared/http/cors.test.ts`
+
+## 0.9.0 - 2026-11-28
+
+State and address for wholesalers.
+
+### Added
+- `20261128000001_wholesaler_location.sql`: `wholesaler_profiles.state` and `.address` (nullable, because earlier signups have neither). `register_account` takes `p_state` and `p_address` as two trailing parameters, so the old 10-argument version is dropped and the new one is granted to `service_role` only. `product_listing_v` gains `store_state` and `store_public_v` gains `state` and `address`, both at the end of the column list, so existing grants and callers are untouched
+- `src/config/nigeria.ts`: the 36 states and the Federal Capital Territory, the one list the API validates against (the web app ships a copy)
+- `supabase/tests/location.test.sql`, run by `run.sh`
+
+### Changed
+- `POST /auth/register` (wholesaler): `state` (one of the listed states), `city` (2 to 60 characters) and `address` (5 to 200 characters) are now required. `city` used to be optional
+- `PATCH /wholesaler/store` takes `state`, `city` and `address`. When sent they must be valid, and `city` can no longer be set to `null`
+- `GET /me` profile carries `state` and `address`. `GET /stores/:slug` carries `state` and `address`. Product and supplier objects in catalog responses carry `supplier.state`
+
+## 0.8.0 - 2026-11-27
+
+Storefront branding, seller dashboard data, category-level loyalty control.
+
+### Added
+- `20261127000001_storefront_branding_and_loyalty_policy.sql`: `wholesaler_profiles.logo_key` / `cover_key`; `categories.loyalty_policy` (`per_drug`, `always_on`, `always_off`); views `admin_categories_v`, `admin_products_v`; functions `category_set_loyalty`, `product_set_loyalty`, `wholesaler_overview`
+- `PATCH /wholesaler/store` now takes `logoKey` and `coverKey` (null brings back the generated logo / default cover); `POST /uploads/store-image` (`kind`: logo or cover); `GET /wholesaler/overview?range=7d|30d|90d|1y` (counts, sales series, best sellers)
+- `GET /admin/products` and `PATCH /admin/products/:id/loyalty` (super admin, `catalog.manage`)
+- `GET /admin/categories` returns `loyaltyPolicy` and `productCount`; `POST` / `PATCH` accept `loyaltyPolicy`
+- Stores and suppliers in catalog responses carry `logoUrl` (stores also `coverUrl`); `/me` profile carries `logo_url`, `cover_url`
+- `pnpm seed:categories` puts the starting categories (`src/config/categories.ts`) in the database. It only adds missing slugs, so anything the super admin changed stays changed
+- `supabase/tests/storefront.test.sql`
+
+### Changed
+- Loyalty eligibility is no longer set by the wholesaler. `products.eligible_for_points` defaults to false and the migration resets every existing drug to false. The flag buyers get is the effective one: a category set to always on or always off decides for all its drugs, otherwise the drug's own flag applies
+- `categoryId` is required when creating a product, and must be an active category (also checked when a product changes category)
+- Two assertions in `settlement.test.sql` depended on the calendar day and failed on other dates; they no longer do
+
 ## 0.7.1 - 2026-11-25
 
 ### Fixed
