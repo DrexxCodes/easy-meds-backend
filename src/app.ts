@@ -21,6 +21,7 @@ import { userRoutes } from "./modules/users/routes.js";
 import { verificationRoutes } from "./modules/verification/routes.js";
 import { bankAccountRoutes } from "./modules/bank-accounts/routes.js";
 import { walletRoutes } from "./modules/wallet/routes.js";
+import { loyaltyAdminRoutes, loyaltyRoutes } from "./modules/loyalty/routes.js";
 import { withdrawalAdminRoutes, withdrawalRoutes } from "./modules/withdrawals/routes.js";
 
 export async function buildApp() {
@@ -76,6 +77,8 @@ export async function buildApp() {
   await app.register(bankAccountRoutes);
   await app.register(withdrawalRoutes);
   await app.register(withdrawalAdminRoutes);
+  await app.register(loyaltyRoutes);
+  await app.register(loyaltyAdminRoutes);
   await app.register(paystackWebhookRoutes);
 
   return app;

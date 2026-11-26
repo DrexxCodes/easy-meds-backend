@@ -6,6 +6,7 @@ export type OrderRow = {
   business_name: string; store_slug: string; ref: string; payment_id: string; payment_status: string;
   total_kobo: number; buyer_fee_kobo: number; checkout_subtotal_kobo: number; checkout_delivery_kobo: number;
   delivery_address: string; delivery_city: string; delivery_phone: string; buyer_name: string; buyer_phone: string;
+  checkout_discount_kobo: number; coins_redeemed: number; coins_earned: number;
   items: { productId: string; name: string; packDescription: string | null; unitPriceKobo: number; quantity: number; lineTotalKobo: number }[];
 };
 

@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+// A blank value in .env ("KEY=") counts as not set, so optional settings can be left empty.
+const optional = <T extends z.ZodType>(type: T) => z.preprocess((v) => (v === "" ? undefined : v), type.optional());
+
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().default(4000),
@@ -9,16 +12,16 @@ const schema = z.object({
   // Used only for user-facing Auth calls (sign in, refresh, reset email). Safe to expose, but the API is its only user.
   SUPABASE_ANON_KEY: z.string().min(20),
   SUPABASE_PRODUCT_BUCKET: z.string().default("product-images"),
-  COOKIE_DOMAIN: z.string().optional().transform((v) => v || undefined),
+  COOKIE_DOMAIN: optional(z.string()),
   WEB_ORIGIN: z.string().url().default("http://localhost:3000"),
-  PAYSTACK_SECRET_KEY: z.string().optional(),
+  PAYSTACK_SECRET_KEY: optional(z.string()),
   PAYSTACK_BASE_URL: z.string().url().default("https://api.paystack.co"),
   // Background job that closes unpaid checkouts. Turn off for one-off scripts and tests.
   RUN_JOBS: z.string().default("true").transform((v) => v !== "false"),
   // Optional CDN in front of the product image bucket, for example https://cdn.easymeds.ng
-  ASSET_BASE_URL: z.string().url().optional(),
-  SEED_ADMIN_EMAIL: z.string().email().optional(),
-  SEED_ADMIN_PASSWORD: z.string().min(10).optional(),
+  ASSET_BASE_URL: optional(z.string().url()),
+  SEED_ADMIN_EMAIL: optional(z.string().email()),
+  SEED_ADMIN_PASSWORD: optional(z.string().min(10)),
 });
 
 export const env = schema.parse(process.env);

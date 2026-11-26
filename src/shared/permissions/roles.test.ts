@@ -16,3 +16,10 @@ test("only super admin and finance can see withdrawals", () => {
   assert.equal(adminCan("support", "withdrawals.view"), false);
   assert.equal(adminCan("verifier", "withdrawals.view"), false);
 });
+
+test("only super admin and finance can reverse coins after a refund", () => {
+  assert.equal(adminCan("super_admin", "loyalty.reverse"), true);
+  assert.equal(adminCan("finance", "loyalty.reverse"), true);
+  assert.equal(adminCan("support", "loyalty.reverse"), false);
+  assert.equal(adminCan("verifier", "loyalty.reverse"), false);
+});

@@ -46,12 +46,24 @@ then `supabase db push`, then `pnpm backfill:auth` to carry existing users into 
 
 ### SQL tests
 
-`pnpm test:sql` creates a scratch database named `easymeds_test` on the Postgres that the usual `PGHOST`, `PGPORT`, `PGUSER` and `PGPASSWORD` variables point at, applies every migration (with small stand-ins for the Supabase-only schemas, in `supabase/tests/stubs.sql`) and runs `supabase/tests/rpc.test.sql` and `supabase/tests/settlement.test.sql`. It covers registration rollback, verification and status rules, search, checkout stock reservation, the payment states including late and mismatched payments, wallet credit, append-only tables and who may call what. The settlement tests cover payable days, hold release, withdrawals (success, failure, reversal, stale amounts, frozen accounts) and the payment trail. Needs Postgres 15 or newer.
+`pnpm test:sql` creates a scratch database named `easymeds_test` on the Postgres that the usual `PGHOST`, `PGPORT`, `PGUSER` and `PGPASSWORD` variables point at, applies every migration (with small stand-ins for the Supabase-only schemas, in `supabase/tests/stubs.sql`) and runs `supabase/tests/rpc.test.sql`, `supabase/tests/settlement.test.sql` and `supabase/tests/loyalty.test.sql`. It covers registration rollback, verification and status rules, search, checkout stock reservation, the payment states including late and mismatched payments, wallet credit, append-only tables and who may call what. The settlement tests cover payable days, hold release, withdrawals (success, failure, reversal, stale amounts, frozen accounts) and the payment trail. The loyalty tests cover tiers, spending, earning on eligible cash, returns on failure, late payments, refunds and the ledger guard. Needs Postgres 15 or newer.
 
-## Status: Phase 4 (settlement), on Supabase
+## Status: Phase 5 (loyalty), on Supabase
 
-Done: auth, roles and permissions, verification review, versioned settings, append-only audit log, catalog, search, storefront data, wholesaler product management, image upload URLs, cart, checkout, Paystack payments and webhook, payment status trail, wallet credit, orders, wallet figures, payable days, hold release, saved bank accounts, withdrawals through Paystack transfers, transfer webhooks, reconcile job, admin withdrawals view.
-Not started: loyalty, analytics, reports (see section 16 of the PRD).
+Done: auth, roles and permissions, verification review, versioned settings, append-only audit log, catalog, search, storefront data, wholesaler product management, image upload URLs, cart, checkout, Paystack payments and webhook, payment status trail, wallet credit, orders, wallet figures, payable days, hold release, saved bank accounts, withdrawals through Paystack transfers, transfer webhooks, reconcile job, admin withdrawals view, loyalty tiers and coins (spend at checkout, earn on payment, return on failure, reverse on refund).
+Not started: analytics, reports (see section 16 of the PRD).
+
+### How loyalty works
+
+- `discount_tiers` (admin): a percentage (1 to 50%) and a coin price. Editing a tier never changes past checkouts, which copy the percentage and coin cost.
+- `loyalty_ledger` is append-only and signed. A balance is the sum of a user's rows. A trigger locks the user's row and refuses any row that would take the balance below zero, so two checkouts cannot spend the same coins.
+- **Spend:** `POST /checkout` with `tierId`. `checkout_create` re-reads the tier under locks, re-works the discount, spends the coins and creates the checkout in one transaction. The discount is the tier percentage of the whole cart subtotal. Wholesalers are still credited in full.
+- **Return:** a failed or abandoned payment releases the checkout and gives the coins back, once.
+- **Earn:** when a payment succeeds, `payment_apply_outcome` awards `floor(cash in naira x earn rate)` on the cash paid for items flagged `eligible_for_points` (the discount is shared across items by value and taken off first). Delivery and the buyer fee never earn. The rate is the one in the settings version the checkout used.
+- **Late payment:** a success after the checkout was released spends the coins again, as many as the buyer still has (the shortfall is recorded), and still earns.
+- **Refund:** `POST /admin/loyalty/reversals` (`loyalty.reverse`: super admin, finance) takes back earned coins up to what the buyer still holds and returns spent coins, once per checkout. Refunds are not built yet, so this is the hook they will call.
+- Coins are awarded on payment, not delivery (PRD open question, decided here, see the CHANGELOG).
+- The margin warning on `GET /admin/loyalty` uses `PAYSTACK_FEE` in `src/config/constants.ts`. Check it against your Paystack plan.
 
 ### How settlement works
 
@@ -108,7 +120,7 @@ supabase/tests/        SQL behaviour tests
 | `GET /wholesaler/products`, `GET /wholesaler/products/:id`, `PATCH /wholesaler/store` | wholesaler |
 | `GET/POST /admin/categories`, `PATCH /admin/categories/:id` | super admin |
 | `GET /cart`, `PUT /cart/items`, `DELETE /cart` | customer (writes need verified) |
-| `GET /checkout/preview`, `POST /checkout`, `POST /checkout/verify`, `GET /checkout/status/:ref` | verified customer |
+| `GET /checkout/preview?tierId=`, `POST /checkout` (optional `tierId`), `POST /checkout/verify`, `GET /checkout/status/:ref` | verified customer |
 | `POST /webhooks/paystack` | Paystack only (signature checked) |
 | `GET /orders`, `GET /orders/:id` | customer |
 | `GET /wholesaler/orders`, `GET /wholesaler/orders/:id`, `PATCH /wholesaler/orders/:id/status` | wholesaler |
@@ -116,6 +128,9 @@ supabase/tests/        SQL behaviour tests
 | `GET /wallet/summary`, `GET /wallet/days?month=YYYY-MM`, `GET /wallet/days/:day` | wholesaler |
 | `GET /banks`, `GET /bank-accounts`, `DELETE /bank-accounts/:id` | wholesaler |
 | `POST /bank-accounts/resolve`, `POST /bank-accounts` | verified wholesaler |
+| `GET /loyalty/balance`, `GET /loyalty/tiers`, `GET /loyalty/history?page=` | customer |
+| `GET /admin/loyalty`, `POST /admin/loyalty/tiers`, `PATCH /admin/loyalty/tiers/:id` | admin (view: `settings.view`, edit: `settings.edit`) |
+| `POST /admin/loyalty/reversals` | super admin, finance |
 | `GET /withdrawals`, `GET /withdrawals/:id` | wholesaler |
 | `POST /withdrawals` | verified wholesaler |
 | `GET /admin/withdrawals`, `GET /admin/withdrawals/:id`, `POST /admin/withdrawals/:id/recheck` | super admin, finance |

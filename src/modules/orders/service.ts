@@ -20,7 +20,11 @@ const toDto = (r: OrderRow, audience: "buyer" | "wholesaler") => ({
     ? {
         wholesaler: { name: r.business_name, slug: r.store_slug },
         // The checkout total covers every order in the same payment, so it can be larger than this order.
-        checkout: { totalKobo: Number(r.total_kobo), buyerFeeKobo: Number(r.buyer_fee_kobo), subtotalKobo: Number(r.checkout_subtotal_kobo), deliveryKobo: Number(r.checkout_delivery_kobo) },
+        checkout: {
+          totalKobo: Number(r.total_kobo), buyerFeeKobo: Number(r.buyer_fee_kobo), subtotalKobo: Number(r.checkout_subtotal_kobo), deliveryKobo: Number(r.checkout_delivery_kobo),
+          // The loyalty discount covers the whole checkout, like the total. Wholesalers never see it: they are credited in full.
+          discountKobo: Number(r.checkout_discount_kobo), coinsRedeemed: Number(r.coins_redeemed), coinsEarned: Number(r.coins_earned),
+        },
       }
     : { buyer: { name: r.buyer_name, phone: r.buyer_phone }, delivery: { address: r.delivery_address, city: r.delivery_city, phone: r.delivery_phone } }),
 });

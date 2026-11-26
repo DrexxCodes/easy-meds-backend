@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.7.1 - 2026-11-25
+
+### Fixed
+- The API refused to start when an optional setting was left blank in `.env` (for example `ASSET_BASE_URL=`), with "Invalid URL". A blank value now counts as not set for `ASSET_BASE_URL`, `COOKIE_DOMAIN`, `PAYSTACK_SECRET_KEY`, `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD`. The same crash would have hit a blank `SEED_ADMIN_PASSWORD`, which `.env.example` ships with
+
+## 0.7.0 - 2026-11-26
+
+Phase 5: loyalty coins and discount tiers.
+
+### Added
+- `20261126000001_loyalty.sql`: `discount_tiers`, append-only `loyalty_ledger` (earn, redeem, reverse, expire) with a trigger that locks the owner and refuses a negative balance, checkout columns `loyalty_tier_id`, `loyalty_tier_bps`, `coins_redeemed`, read models `loyalty_balances_v`, `loyalty_history_v`, `loyalty_summary_v`
+- SQL functions (service role only): `tier_create`, `tier_update`, `loyalty_reverse_checkout`, plus internal `loyalty_award`, `loyalty_return_redeemed`, `loyalty_retake_redeemed`
+- `modules/loyalty`: `GET /loyalty/balance`, `/loyalty/tiers`, `/loyalty/history`; admin `GET /admin/loyalty` (tiers with margin warnings, coin totals), `POST /admin/loyalty/tiers`, `PATCH /admin/loyalty/tiers/:id`, `POST /admin/loyalty/reversals`
+- Permission `loyalty.reverse` (super admin, finance)
+- `GET /checkout/preview?tierId=` now returns `loyalty` (balance, every tier with its discount and whether it can be chosen, coins to earn). `POST /checkout` accepts `tierId`
+- Buyer order detail returns `discountKobo`, `coinsRedeemed`, `coinsEarned`
+- `supabase/tests/loyalty.test.sql` and `modules/loyalty/rules.test.ts` (the earn arithmetic is covered in both so the API preview cannot drift from the database)
+
+### Changed
+- `checkout_create` takes a tier (new `p_tier`, default null, so old callers still work), re-checks it under locks and spends the coins in the same transaction
+- `release_checkout` gives spent coins back. `payment_apply_outcome` earns coins on success and re-spends them on a late payment
+- `order_details_v` gains `checkout_discount_kobo`, `coins_redeemed`, `coins_earned` (appended columns)
+
+### Decisions made (PRD left these open)
+- Coins are awarded on payment success, not delivery
+- Tier percentage is capped at 50%, two active tiers cannot cost the same coins, a tier that would discount nothing on a small cart cannot be used
+- Earned coins = floor(cash in naira x rate), where cash is the eligible items minus their proportional share of the discount
+- A late payment re-spends the coins if the buyer still has them. If not, it takes what is left and records the shortfall, so the balance never goes negative and the payment is never refused over coins
+- A refund reversal takes back earned coins only up to the buyer's balance (shortfall is audited) and returns spent coins. Each half happens once per checkout. Partial refunds are not handled
+- The margin warning uses Paystack's 1.5% + 100 naira (from 2,500 naira) capped at 2,000 naira, worked out at carts of 5k, 50k, 500k and 5m naira
+- `discount_given_kobo` in the admin summary counts every paid checkout, refunded ones included
+
+### Not verified
+- The new routes were not run over HTTP against live Supabase/PostgREST. The SQL is tested on Postgres 16 and the TypeScript compiles with passing unit tests.
+
 ## 0.6.0 - 2026-11-25
 
 Phase 4: settlement. Hold release, payable days, bank accounts and withdrawals through Paystack transfers.

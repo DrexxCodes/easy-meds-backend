@@ -4,13 +4,13 @@ import { auth, authenticate, requireRole, requireVerified } from "../../shared/g
 import { findByRef } from "../payments/repo.js";
 import { verifyAndSettle } from "../payments/service.js";
 import { findById } from "../users/repo.js";
-import { checkoutBody, verifyBody } from "./schema.js";
+import { checkoutBody, previewQuery, verifyBody } from "./schema.js";
 import { createCheckout, previewCheckout } from "./service.js";
 
 export async function checkoutRoutes(app: FastifyInstance) {
   const guard = { preHandler: [authenticate, requireRole("customer"), requireVerified] };
 
-  app.get("/checkout/preview", guard, async (req) => previewCheckout(auth(req).userId));
+  app.get("/checkout/preview", guard, async (req) => previewCheckout(auth(req).userId, previewQuery.parse(req.query).tierId));
 
   app.post("/checkout", { ...guard, config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
     const body = checkoutBody.parse(req.body);

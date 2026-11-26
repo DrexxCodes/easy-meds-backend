@@ -7,6 +7,9 @@ import { env } from "../../config/env.js";
 import { cartRows, type CartRow } from "../cart/repo.js";
 import { getCurrentRow } from "../settings/repo.js";
 import { toSettings } from "../settings/service.js";
+import { coinsEarned } from "../loyalty/rules.js";
+import { offersForCart } from "../loyalty/service.js";
+import type { TierOffer } from "../loyalty/types.js";
 import { saveAuthorization } from "../payments/repo.js";
 import { applyOutcome, markPending } from "../payments/service.js";
 import { priceCart, type CheckoutPricing } from "./pricing.js";
@@ -26,25 +29,50 @@ function findIssues(rows: CartRow[]): CartIssue[] {
 const toLines = (rows: CartRow[]) =>
   rows.map((r) => ({ wholesalerId: r.wholesaler_id, unitPriceKobo: Number(r.price_kobo), quantity: r.quantity }));
 
+const eligibleKobo = (rows: CartRow[]) => rows.filter((r) => r.eligible_for_points).reduce((n, r) => n + Number(r.price_kobo) * r.quantity, 0);
+
+export type CheckoutLoyalty = {
+  balanceCoins: number;
+  coinsPerNaira: number;
+  offers: TierOffer[];
+  selectedTierId: string | null;
+  // What the buyer will earn if they pay now. The real amount is worked out by the database when the payment lands.
+  coinsToEarn: number;
+};
+
 // What the checkout sheet shows before the buyer commits. Nothing is written.
-export async function previewCheckout(userId: string): Promise<{ issues: CartIssue[]; pricing: CheckoutPricing | null }> {
+// tierId is the tier the buyer has picked. One they cannot use (not enough coins, switched off) is ignored and the
+// answer says which tier is really applied in selectedTierId.
+export async function previewCheckout(
+  userId: string,
+  tierId?: string,
+): Promise<{ issues: CartIssue[]; pricing: CheckoutPricing | null; loyalty: CheckoutLoyalty | null }> {
   const rows = await cartRows(userId);
-  if (rows.length === 0) return { issues: [], pricing: null };
+  if (rows.length === 0) return { issues: [], pricing: null, loyalty: null };
   const issues = findIssues(rows);
+  if (issues.length) return { issues, pricing: null, loyalty: null };
+
   const settings = toSettings(await getCurrentRow());
-  return { issues, pricing: issues.length ? null : priceCart(toLines(rows), settings) };
+  const base = priceCart(toLines(rows), settings);
+  const { balanceCoins, offers } = await offersForCart(userId, base.subtotalKobo);
+  const chosen = offers.find((o) => o.id === tierId && o.selectable) ?? null;
+  const pricing = priceCart(toLines(rows), settings, chosen?.discountKobo ?? 0);
+  const coinsToEarn = coinsEarned({
+    eligibleKobo: eligibleKobo(rows), subtotalKobo: pricing.subtotalKobo, discountKobo: pricing.discountKobo, coinsPerNaira: settings.coinsPerNaira,
+  });
+  return { issues, pricing, loyalty: { balanceCoins, coinsPerNaira: settings.coinsPerNaira, offers, selectedTierId: chosen?.id ?? null, coinsToEarn } };
 }
 
 // Creates the checkout, its orders, the payment and the reserved stock in one SQL function (checkout_create).
 // It re-reads the cart under row locks and refuses if anything changed since pricing. A taken reference is retried.
-async function createAtomic(userId: string, pricing: CheckoutPricing, settingsVersion: number, body: CheckoutBody) {
+async function createAtomic(userId: string, pricing: CheckoutPricing, settingsVersion: number, body: CheckoutBody, tierId: string | null) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const ref = newPaymentRef();
     try {
       const paymentId = unwrap(
         await supabase.rpc("checkout_create", {
           p_buyer: userId, p_settings_version: settingsVersion, p_pricing: pricing, p_ref: ref,
-          p_address: body.deliveryAddress, p_city: body.deliveryCity, p_phone: body.deliveryPhone,
+          p_address: body.deliveryAddress, p_city: body.deliveryCity, p_phone: body.deliveryPhone, p_tier: tierId,
         }),
       ) as string;
       return { id: paymentId, ref };
@@ -55,6 +83,11 @@ async function createAtomic(userId: string, pricing: CheckoutPricing, settingsVe
         cart_invalid: (e) => conflict("Some items in your cart changed. Review your cart and try again.", "cart_invalid", { issues: appDetail<{ issues: CartIssue[] }>(e)?.issues ?? [] }),
         // Prices were quoted from a cart that has since changed. The same code makes the web app reload the cart.
         cart_changed: () => conflict("Your cart just changed. Review it and try again.", "cart_invalid", { issues: [] }),
+        // The coins or the tier changed between the quote and the lock. The checkout sheet reloads its offers on these codes.
+        insufficient_coins: () => conflict("You do not have enough coins for that discount.", "insufficient_coins"),
+        tier_unavailable: () => conflict("That discount is no longer available.", "tier_unavailable"),
+        tier_changed: () => conflict("That discount just changed. Review the total and try again.", "tier_changed"),
+        discount_too_small: () => badRequest("That discount is too small for this cart.", "discount_too_small"),
       });
     }
   }
@@ -70,9 +103,25 @@ export async function createCheckout(user: { id: string; email: string }, body: 
   const issues = findIssues(rows);
   if (issues.length) throw conflict("Some items in your cart changed. Review your cart and try again.", "cart_invalid", { issues });
   const settingsRow = await getCurrentRow();
-  const pricing = priceCart(toLines(rows), toSettings(settingsRow));
+  const settings = toSettings(settingsRow);
 
-  const payment = await createAtomic(user.id, pricing, settingsRow.version, body);
+  // The discount comes from the tier the buyer chose, worked out here from the same offers the sheet showed. The SQL
+  // function checks the tier, the discount and the coin balance again under locks and spends the coins in the same
+  // transaction that creates the checkout.
+  let tierId: string | null = null;
+  let discountKobo = 0;
+  if (body.tierId) {
+    const { offers } = await offersForCart(user.id, priceCart(toLines(rows), settings).subtotalKobo);
+    const offer = offers.find((o) => o.id === body.tierId);
+    if (!offer) throw conflict("That discount is no longer available.", "tier_unavailable");
+    if (!offer.affordable) throw conflict("You do not have enough coins for that discount.", "insufficient_coins", { coinsShort: offer.coinsShort });
+    if (!offer.selectable) throw badRequest("That discount is too small for this cart.", "discount_too_small");
+    tierId = offer.id;
+    discountKobo = offer.discountKobo;
+  }
+  const pricing = priceCart(toLines(rows), settings, discountKobo);
+
+  const payment = await createAtomic(user.id, pricing, settingsRow.version, body, tierId);
 
   // The network call happens after the transaction so a slow Paystack never holds database locks.
   try {
