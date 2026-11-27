@@ -1,13 +1,17 @@
 import { z } from "zod";
+import { plainText } from "../../shared/security/plain-text.js";
+import { DOCUMENT_TYPES, MAX_DOCUMENT_BYTES } from "../../shared/storage/verification-documents.js";
 import { pageQuery } from "../../shared/validation/parse.js";
 
-export const regNumber = z.string().trim().min(4).max(40);
+export const addDocumentBody = z.object({
+  kind: z.enum(["premises", "cac", "other"]),
+  name: plainText(80, 2),
+  documentKey: z.string().min(10).max(300),
+});
 
-// Resubmission after a rejection or revocation. Wholesalers pick CAC or Premises.
-export const resubmitBody = z.object({
-  kind: z.enum(["pcn", "cac", "premises"]),
-  number: regNumber,
-  documentKey: z.string().max(300).optional(),
+export const uploadBody = z.object({
+  contentType: z.enum(DOCUMENT_TYPES),
+  size: z.number().int().positive().max(MAX_DOCUMENT_BYTES),
 });
 
 export const queueQuery = pageQuery.extend({

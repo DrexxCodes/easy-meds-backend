@@ -2,7 +2,6 @@ import type { Session } from "@supabase/supabase-js";
 import { BASE_RESERVED_SLUGS } from "../../config/constants.js";
 import { env } from "../../config/env.js";
 import { AppError, badRequest, conflict, forbidden, unauthorized } from "../../shared/errors/app-error.js";
-import { normaliseRegNumber } from "../../shared/security/normalise.js";
 import { authClient, supabase } from "../../shared/supabase/client.js";
 import { isUniqueViolation, violatedConstraint } from "../../shared/supabase/errors.js";
 import { getCurrentRow } from "../settings/repo.js";
@@ -13,23 +12,15 @@ import type { RegisterBody } from "./schema.js";
 
 const uniqueMessages: Record<string, [string, string]> = {
   users_email_key: ["email_taken", "An account with this email already exists"],
-  buyer_profiles_pcn_number_key: ["reg_number_taken", "That PCN number is already used by another account"],
   wholesaler_profiles_slug_key: ["slug_taken", "That store name is taken"],
-  wholesaler_profiles_cac_number_key: ["reg_number_taken", "That CAC number is already used by another account"],
-  wholesaler_profiles_premises_number_key: ["reg_number_taken", "That Premises number is already used by another account"],
 };
 
 const toTokens = (s: Session): SessionTokens => ({ accessToken: s.access_token, refreshToken: s.refresh_token, expiresIn: s.expires_in });
 
 function toAccount(id: string, body: RegisterBody): NewAccount {
-  const common = { id, email: body.email, fullName: body.fullName, phone: body.phone };
-  if (body.role === "customer") {
-    return { ...common, role: "customer", kind: "pcn", number: normaliseRegNumber(body.pcnNumber), businessName: body.businessName };
-  }
-  return {
-    ...common, role: "wholesaler", kind: body.registrationKind, number: normaliseRegNumber(body.registrationNumber),
-    businessName: body.businessName, slug: body.slug, city: body.city, state: body.state, address: body.address,
-  };
+  const common = { id, email: body.email, fullName: body.fullName, phone: body.phone, profession: body.profession, professionOther: body.professionOther };
+  if (body.role === "customer") return { ...common, role: "customer", businessName: body.businessName };
+  return { ...common, role: "wholesaler", businessName: body.businessName, slug: body.slug, city: body.city, state: body.state, address: body.address };
 }
 
 // Two steps that cannot share a transaction: the login in Supabase Auth, then our profile rows. If the second fails the
@@ -41,7 +32,7 @@ export async function register(body: RegisterBody): Promise<string> {
     if (reserved.has(body.slug)) throw badRequest("That store name is reserved", "slug_reserved");
   }
 
-  // Auto-confirmed: the regulatory number review is the gate, not the inbox. Turn email confirmation on later if needed.
+  // Auto-confirmed: the document review is the gate, not the inbox. Turn email confirmation on later if needed.
   const { data, error } = await supabase.auth.admin.createUser({
     email: body.email, password: body.password, email_confirm: true, user_metadata: { full_name: body.fullName },
   });

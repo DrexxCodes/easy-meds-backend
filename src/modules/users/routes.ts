@@ -3,7 +3,7 @@ import { authenticate, auth } from "../../shared/guards/auth.js";
 import { ADMIN_PERMISSIONS } from "../../shared/permissions/roles.js";
 import { notFound } from "../../shared/errors/app-error.js";
 import { findById, getProfile } from "./repo.js";
-import { latestForUser } from "../verification/repo.js";
+import { getMine } from "../verification/service.js";
 import { assetUrl } from "../../shared/storage/product-images.js";
 
 export async function userRoutes(app: FastifyInstance) {
@@ -11,7 +11,7 @@ export async function userRoutes(app: FastifyInstance) {
     const { userId } = auth(req);
     const user = await findById(userId);
     if (!user) throw notFound();
-    const [profile, verification] = await Promise.all([getProfile(userId), latestForUser(userId)]);
+    const [profile, documents] = await Promise.all([getProfile(userId), user.role === "admin" ? [] : getMine(userId)]);
     const { logo_key, cover_key, ...rest } = profile;
     return {
       id: user.id,
@@ -21,9 +21,12 @@ export async function userRoutes(app: FastifyInstance) {
       role: user.role,
       adminRole: user.admin_role,
       status: user.status,
+      profession: user.profession,
+      professionOther: user.profession_other,
       permissions: user.admin_role ? ADMIN_PERMISSIONS[user.admin_role] : [],
       profile: { ...rest, logo_url: logo_key ? assetUrl(logo_key) : null, cover_url: cover_key ? assetUrl(cover_key) : null },
-      verification: verification ? { status: verification.status, reason: verification.reason, kind: verification.kind } : null,
+      // Uploaded licence documents with their review status. A rejected one carries the reviewer's reason.
+      documents,
     };
   });
 }

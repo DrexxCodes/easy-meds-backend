@@ -8,5 +8,7 @@ export type UserRow = {
   role: UserRole;
   admin_role: AdminRole | null;
   status: AccountStatus;
+  profession: "doctor" | "pharmacist" | "nurse" | "other" | null;
+  profession_other: string | null;
   created_at: string;
 };

@@ -2,7 +2,7 @@ import { supabase } from "../../shared/supabase/client.js";
 import { unwrap } from "../../shared/supabase/errors.js";
 import type { UserRow } from "./types.js";
 
-const COLUMNS = "id, email, full_name, phone, role, admin_role, status, created_at";
+const COLUMNS = "id, email, full_name, phone, role, admin_role, status, profession, profession_other, created_at";
 
 export async function findById(id: string): Promise<UserRow | null> {
   return unwrap(await supabase.from("users").select(COLUMNS).eq("id", id).maybeSingle<UserRow>());
@@ -12,7 +12,7 @@ export async function findByEmail(email: string): Promise<UserRow | null> {
   return unwrap(await supabase.from("users").select(COLUMNS).eq("email", email).maybeSingle<UserRow>());
 }
 
-type BuyerProfile = { pcn_number: string; business_name: string | null };
+type BuyerProfile = { pcn_number: string | null; business_name: string | null };
 type WholesalerProfile = { business_name: string; slug: string; cac_number: string | null; premises_number: string | null; state: string | null; city: string | null; address: string | null; about: string | null; logo_key: string | null; cover_key: string | null };
 
 // Whichever profile applies to the user, flattened. Fields for the other role are null.

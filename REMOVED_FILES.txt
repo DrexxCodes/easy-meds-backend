@@ -7,3 +7,6 @@ src/shared/db/pool.ts
 src/shared/db/tx.ts
 src/shared/security/password.ts
 src/shared/storage/s3.ts
+
+src/shared/security/normalise.ts (registration numbers are no longer typed at signup; 0.10.0)
+src/shared/security/normalise.test.ts

@@ -12,6 +12,8 @@ const schema = z.object({
   // Used only for user-facing Auth calls (sign in, refresh, reset email). Safe to expose, but the API is its only user.
   SUPABASE_ANON_KEY: z.string().min(20),
   SUPABASE_PRODUCT_BUCKET: z.string().default("product-images"),
+  // Private bucket for licence documents. Never public: every read goes through a short-lived signed link.
+  SUPABASE_DOCUMENTS_BUCKET: z.string().default("verification-documents"),
   COOKIE_DOMAIN: optional(z.string()),
   WEB_ORIGIN: z.string().url().default("http://localhost:3000"),
   PAYSTACK_SECRET_KEY: optional(z.string()),

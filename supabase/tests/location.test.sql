@@ -32,3 +32,5 @@ BEGIN
   j := catalog_search(NULL, NULL, 'seller-c', 'recent', 10, 0);
   ASSERT j->'items'->0->>'store_state' = 'Rivers', 'search results carry the store state';
 
+  RAISE NOTICE 'all location expectations held';
+END $$;

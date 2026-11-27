@@ -1,17 +1,10 @@
-import { badRequest, conflict, notFound } from "../../shared/errors/app-error.js";
-import { normaliseRegNumber } from "../../shared/security/normalise.js";
-import type { UserRole } from "../../shared/permissions/roles.js";
-import { isUniqueViolation, mapAppCode } from "../../shared/supabase/errors.js";
-import { decideAtomic, findById, latestForUser, listByStatus, resubmitAtomic } from "./repo.js";
-import type { VerificationKind, VerificationStatus } from "./types.js";
+import { badRequest, conflict, forbidden, notFound } from "../../shared/errors/app-error.js";
+import { mapAppCode } from "../../shared/supabase/errors.js";
+import { documentKeyPrefix, removeDocumentFile, signedDocumentUrl } from "../../shared/storage/verification-documents.js";
+import { addDocumentAtomic, decideAtomic, deleteRemovable, documentsForUser, findById, listByStatus } from "./repo.js";
+import type { DocumentDto, DocumentKind, VerificationRow, VerificationStatus } from "./types.js";
 
-const allowedKinds: Record<UserRole, VerificationKind[]> = {
-  customer: ["pcn"],
-  wholesaler: ["cac", "premises"],
-  admin: [],
-};
-
-// Which decisions are legal from each state. Rejected and revoked end the review: the user resubmits.
+// Which decisions are legal from each state. Rejected and revoked end the review: the user uploads a new document.
 const transitions: Record<VerificationStatus, VerificationStatus[]> = {
   submitted: ["under_review", "verified", "rejected"],
   under_review: ["verified", "rejected"],
@@ -20,20 +13,58 @@ const transitions: Record<VerificationStatus, VerificationStatus[]> = {
   revoked: [],
 };
 
-export const getMine = (userId: string) => latestForUser(userId);
+const toDto = (r: VerificationRow): DocumentDto => ({
+  id: r.id, kind: r.kind as DocumentKind, name: r.name ?? "", status: r.status, reason: r.reason, createdAt: r.created_at,
+});
 
-export async function resubmit(userId: string, role: UserRole, body: { kind: VerificationKind; number: string; documentKey?: string }) {
-  if (!allowedKinds[role].includes(body.kind)) throw badRequest("That registration type does not apply to your account");
-  const number = normaliseRegNumber(body.number);
+// A Premises Licence and a CAC certificate are one slot each, so only the newest of each kind counts: an older rejected
+// one that was replaced is history. Other documents each stand on their own.
+export async function getMine(userId: string): Promise<DocumentDto[]> {
+  const rows = await documentsForUser(userId);
+  const seen = new Set<string>();
+  return rows
+    .filter((r) => {
+      if (r.kind !== "premises" && r.kind !== "cac") return true;
+      if (seen.has(r.kind)) return false;
+      seen.add(r.kind);
+      return true;
+    })
+    .map(toDto);
+}
+
+export async function addDocument(userId: string, body: { kind: DocumentKind; name: string; documentKey: string }): Promise<string> {
+  // The file must be one this user was handed an upload link for.
+  if (!body.documentKey.startsWith(documentKeyPrefix(userId)) || body.documentKey.includes("..")) throw badRequest("That file is not yours to attach");
   try {
-    await resubmitAtomic({ userId, kind: body.kind, number, documentKey: body.documentKey });
+    return await addDocumentAtomic(userId, body.kind, body.name, body.documentKey);
   } catch (err) {
-    if (isUniqueViolation(err)) throw conflict("That registration number is already used by another account", "reg_number_taken");
     mapAppCode(err, {
-      already_in_review: () => conflict("Your details are already being reviewed", "already_in_review"),
-      already_verified: () => conflict("You are already verified", "already_verified"),
+      already_in_review: () => conflict("That document is already being reviewed", "already_in_review"),
+      already_verified: () => conflict("That document is already verified", "already_verified"),
+      too_many_documents: () => conflict("You can add up to 10 other documents", "too_many_documents"),
     });
   }
+}
+
+export async function removeDocument(userId: string, id: string) {
+  const row = await findById(id);
+  if (!row || row.user_id !== userId || !(await deleteRemovable(id, userId))) throw notFound("Document not found");
+  if (row.document_key) await removeDocumentFile(row.document_key);
+}
+
+// The owner's own link to a file.
+export async function ownerFileUrl(userId: string, id: string): Promise<string> {
+  const row = await findById(id);
+  if (!row || !row.document_key) throw notFound("Document not found");
+  if (row.user_id !== userId) throw forbidden();
+  return signedDocumentUrl(row.document_key);
+}
+
+// A reviewer's link to a file (the route checks the verification.review permission).
+export async function reviewerFileUrl(id: string): Promise<string> {
+  const row = await findById(id);
+  if (!row || !row.document_key) throw notFound("There is no file for this submission");
+  return signedDocumentUrl(row.document_key);
 }
 
 export const queue = (status: VerificationStatus, limit: number, offset: number) => listByStatus(status, limit, offset);

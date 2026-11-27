@@ -24,10 +24,10 @@ pnpm seed:categories      # adds the starting categories; safe to run again
 | --- | --- |
 | Database | `supabase-js` with the service role key. Simple reads and writes use the query builder. Joins and aggregates are views (`*_v`). Anything that must change several rows together or lock a row is a SQL function called with `supabase.rpc()`. |
 | Auth | Supabase Auth owns passwords, sessions and reset emails. The API sets the Supabase access and refresh tokens as httpOnly cookies (`em_at`, `em_rt`) and verifies them on each request, then reads `users` for role and status. Blocking a user also bans them in Supabase Auth. |
-| Storage | Product images go to the public `product-images` bucket. `POST /uploads/product-image` returns a single-use signed upload URL; the browser PUTs the file bytes to it. The bucket enforces 2 MB and JPEG, PNG or WebP. |
+| Storage | Licence documents go to the private `verification-documents` bucket (PDF, JPG, PNG or WebP, 5 MB). `POST /uploads/verification-document` returns a single-use upload URL; every read is a 5-minute signed link from the API, to the owner or a reviewer. Product images go to the public `product-images` bucket. `POST /uploads/product-image` returns a single-use signed upload URL; the browser PUTs the file bytes to it. The bucket enforces 2 MB and JPEG, PNG or WebP. |
 | Safety | RLS is on for every table with no policies, and `anon` and `authenticated` have no grants on tables, views or functions. Only `service_role` can reach them. |
 
-The SQL functions (`supabase/migrations/20261124000003_rpc_functions.sql`) are `register_account`, `verification_resubmit`, `verification_decide`, `admin_set_status`, `settings_publish`, `category_create`, `category_update`, `product_create`, `product_update`, `catalog_search`, `checkout_create`, `payment_apply_outcome`. The API decides what is allowed (pricing, transition tables, validation) and the functions re-check state under a lock.
+The SQL functions (`supabase/migrations/20261124000003_rpc_functions.sql`) are `register_account`, `verification_resubmit` (old number-based path, no longer called), `verification_add_document`, `verification_decide`, `admin_set_status`, `settings_publish`, `category_create`, `category_update`, `product_create`, `product_update`, `catalog_search`, `checkout_create`, `payment_apply_outcome`. The API decides what is allowed (pricing, transition tables, validation) and the functions re-check state under a lock.
 
 ### Supabase dashboard setup
 
@@ -110,8 +110,8 @@ supabase/tests/        SQL behaviour tests
 | `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout` | public |
 | `POST /auth/reset-password`, `/auth/reset-password/confirm` | public |
 | `GET /me` | any signed in user |
-| `GET /verification/me`, `POST /verification` (resubmit after rejection or revocation) | customer, wholesaler |
-| `GET /admin/verifications?status=`, `POST /admin/verifications/:id/decision` | super admin, verifier |
+| `GET /verification/me`, `POST /uploads/verification-document` (single-use upload link), `POST /verification/documents` (add a Premises Licence, CAC certificate or other named document), `DELETE /verification/documents/:id` (a rejected supporting document), `GET /verification/documents/:id/file` (5-minute link to your own file) | customer, wholesaler |
+| `GET /admin/verifications?status=`, `GET /admin/verifications/:id/file` (5-minute link), `POST /admin/verifications/:id/decision` | super admin, verifier |
 | `GET /admin/users`, `PATCH /admin/users/:id/status` | view: any admin. status: super admin only |
 | `POST /admin/users/:id/reset` | super admin, support |
 | `GET /admin/settings`, `PUT /admin/settings` | view: super admin, finance. edit: super admin |

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.10.0 - 2026-11-29
+
+Who you are, and documents instead of registration numbers.
+
+### Added
+- `20261129000001_identity_documents.sql`: `users.profession` (doctor, pharmacist, nurse or other) and `profession_other`. `verification_submissions` rows are now documents: `name`, a private file (`document_key`) and `gates_account`. `verification_kind` gains `other`. New function `verification_add_document` (one Premises Licence and one CAC certificate at a time, replaceable after a rejection or revocation; up to 10 other documents). New private storage bucket `verification-documents` (5 MB; PDF, JPG, PNG, WebP). `SUPABASE_DOCUMENTS_BUCKET` setting (default `verification-documents`)
+- Endpoints: `POST /uploads/verification-document`, `POST /verification/documents`, `DELETE /verification/documents/:id`, `GET /verification/documents/:id/file`, `GET /admin/verifications/:id/file`. Files are only reachable through 5-minute signed links, to the owner or to a reviewer
+- `GET /me` carries `profession`, `professionOther` and `documents` (name, kind, status, reviewer reason). The review queue carries the document name and who the person says they are
+- `supabase/tests/identity.test.sql`
+
+### Changed
+- `POST /auth/register`: `profession` is required for buyers and wholesalers (`professionOther` when it is `other`). `pcnNumber`, `registrationKind` and `registrationNumber` are gone. Signup creates the account and profile only; there is no review row until a document is uploaded
+- An account becomes verified when its Premises Licence is verified, and goes back to pending if that licence is revoked. A CAC certificate or other document can be approved or rejected without changing the account. Old number-only submissions keep working the way they did (`gates_account` defaults to true)
+- `admin_users_v.verification_status` reports the Premises Licence (verified if any gating document is verified). `admin_set_status` restores "verified" only for someone with a verified gating document
+- `buyer_profiles.pcn_number` is nullable and the "CAC or Premises number" check on `wholesaler_profiles` is dropped
+
+### Removed
+- `POST /verification` (the number-based resubmit) and `src/shared/security/normalise.ts` (see `REMOVED_FILES.txt`). `verification_resubmit` stays in the database for old rows but nothing calls it
+
+### Fixed
+- `supabase/tests/location.test.sql` from 0.9.0 was missing its closing `END $$;` and failed when run. Fixed
+
 ## 0.9.1 - 2026-11-28
 
 ### Fixed
