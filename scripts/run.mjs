@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the API's dev, build and start commands.
 //
-//   pnpm dev | build | start             reads .env, exactly as before
+//   pnpm dev | build | start             reads .env if it exists (otherwise uses the host's environment variables)
 //   pnpm dev --prod | build --prod | start --prod
 //                                        reads .env.prod and nothing else
 //
@@ -93,7 +93,10 @@ async function checkProdEnv(vars) {
 }
 
 let env = process.env;
-let envArgs = ["--env-file=.env"];
+// Locally the settings come from .env. On a host like Render there is no .env file, the platform injects the settings
+// into the environment, and node exits with "not found" if we point --env-file at a file that is not there.
+let envArgs = existsSync(join(root, ".env")) ? ["--env-file=.env"] : [];
+if (envArgs.length === 0 && !prod) console.log(`${tag} No .env file found, using the environment as provided by the host.`);
 let vars = {};
 if (prod) {
   vars = loadProdEnv();
