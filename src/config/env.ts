@@ -18,6 +18,9 @@ const schema = z.object({
   WEB_ORIGIN: z.string().url().default("http://localhost:3000"),
   PAYSTACK_SECRET_KEY: optional(z.string()),
   PAYSTACK_BASE_URL: z.string().url().default("https://api.paystack.co"),
+  // Demo/staging switch. When "true", the production safety checks are logged as warnings instead of stopping the server,
+  // so the platform can run live with Paystack test keys. Leave it unset for the real launch.
+  DEMO_MODE: z.string().default("false").transform((v) => v === "true"),
   // Background job that closes unpaid checkouts. Turn off for one-off scripts and tests.
   RUN_JOBS: z.string().default("true").transform((v) => v !== "false"),
   // Optional CDN in front of the product image bucket, for example https://cdn.easymeds.ng

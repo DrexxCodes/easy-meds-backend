@@ -84,7 +84,7 @@ async function checkProdEnv(vars) {
   try {
     const { env } = await import(pathToFileURL(join(root, "dist/config/env.js")).href);
     const { productionProblems } = await import(pathToFileURL(join(root, "dist/config/production-checks.js")).href);
-    problems.push(...productionProblems(env));
+    if (!env.DEMO_MODE) problems.push(...productionProblems(env));
   } catch (err) {
     if (!Array.isArray(err?.issues)) throw err;
     problems.push(...err.issues.map((i) => `${i.path.join(".") || "env"}: ${i.message}`));

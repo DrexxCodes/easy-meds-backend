@@ -5,8 +5,12 @@ import { startJobs } from "./jobs/index.js";
 
 const problems = productionProblems(env);
 if (problems.length > 0) {
-  console.error(`Refusing to start in production:\n - ${problems.join("\n - ")}`);
-  process.exit(1);
+  if (env.DEMO_MODE) {
+    console.warn(`DEMO_MODE is on, starting anyway. These would block a real launch:\n - ${problems.join("\n - ")}`);
+  } else {
+    console.error(`Refusing to start in production:\n - ${problems.join("\n - ")}`);
+    process.exit(1);
+  }
 }
 
 const app = await buildApp();
