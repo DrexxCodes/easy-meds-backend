@@ -2,7 +2,9 @@ import type { FastifyReply } from "fastify";
 import { env, isProd } from "../../config/env.js";
 import { ACCESS_COOKIE, REFRESH_COOKIE, REFRESH_COOKIE_DAYS } from "../../config/constants.js";
 
-const base = { httpOnly: true, secure: isProd, sameSite: "lax" as const, domain: env.COOKIE_DOMAIN };
+const sameSite = env.COOKIE_SAMESITE ?? (env.DEMO_MODE ? "none" : "lax");
+// Browsers reject SameSite=None cookies unless they are Secure.
+const base = { httpOnly: true, secure: isProd || sameSite === "none", sameSite, domain: env.COOKIE_DOMAIN };
 
 export type SessionTokens = { accessToken: string; refreshToken: string; expiresIn: number };
 

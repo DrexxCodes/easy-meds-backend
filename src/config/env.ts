@@ -15,6 +15,9 @@ const schema = z.object({
   // Private bucket for licence documents. Never public: every read goes through a short-lived signed link.
   SUPABASE_DOCUMENTS_BUCKET: z.string().default("verification-documents"),
   COOKIE_DOMAIN: optional(z.string()),
+  // "lax" suits a web app and API that share a parent domain. "none" lets the sign-in cookies travel between unrelated
+  // domains (for example a vercel.app frontend and an onrender.com API); it needs https. Defaults to "none" in DEMO_MODE.
+  COOKIE_SAMESITE: optional(z.enum(["lax", "strict", "none"])),
   WEB_ORIGIN: z.string().url().default("http://localhost:3000"),
   PAYSTACK_SECRET_KEY: optional(z.string()),
   PAYSTACK_BASE_URL: z.string().url().default("https://api.paystack.co"),
