@@ -17,6 +17,8 @@ const schema = z.object({
   COOKIE_DOMAIN: optional(z.string()),
   // "lax" suits a web app and API that share a parent domain. "none" lets the sign-in cookies travel between unrelated
   // domains (for example a vercel.app frontend and an onrender.com API); it needs https. Defaults to "none" in DEMO_MODE.
+  // Path the refresh cookie is sent to. "/auth" normally; "/api/auth" when the web app forwards /api/* to this API.
+  COOKIE_REFRESH_PATH: z.string().default("/auth"),
   COOKIE_SAMESITE: optional(z.enum(["lax", "strict", "none"])),
   WEB_ORIGIN: z.string().url().default("http://localhost:3000"),
   PAYSTACK_SECRET_KEY: optional(z.string()),

@@ -12,10 +12,10 @@ export type SessionTokens = { accessToken: string; refreshToken: string; expires
 // Supabase dashboard, one hour by default). The refresh cookie is only sent to /auth.
 export function setSessionCookies(reply: FastifyReply, s: SessionTokens) {
   reply.setCookie(ACCESS_COOKIE, s.accessToken, { ...base, path: "/", maxAge: s.expiresIn });
-  reply.setCookie(REFRESH_COOKIE, s.refreshToken, { ...base, path: "/auth", maxAge: REFRESH_COOKIE_DAYS * 86_400 });
+  reply.setCookie(REFRESH_COOKIE, s.refreshToken, { ...base, path: env.COOKIE_REFRESH_PATH, maxAge: REFRESH_COOKIE_DAYS * 86_400 });
 }
 
 export function clearSessionCookies(reply: FastifyReply) {
   reply.clearCookie(ACCESS_COOKIE, { ...base, path: "/" });
-  reply.clearCookie(REFRESH_COOKIE, { ...base, path: "/auth" });
+  reply.clearCookie(REFRESH_COOKIE, { ...base, path: env.COOKIE_REFRESH_PATH });
 }
