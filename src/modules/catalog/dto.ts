@@ -19,6 +19,7 @@ export function toProductDto(r: ProductRow): ProductDto {
     images: r.image_keys.map(assetUrl),
     imageKeys: r.image_keys,
     supplier: { name: r.business_name, slug: r.store_slug, city: r.city, state: r.store_state, logoUrl: r.store_logo_key ? assetUrl(r.store_logo_key) : null },
+    hiddenByAdmin: Boolean(r.admin_hidden),
     createdAt: toIso(r.created_at),
   };
 }

@@ -41,6 +41,15 @@ export const ownListQuery = pageQuery.extend({
   q: z.string().trim().max(100).optional(),
 });
 
+// The orders on one of the seller's own drugs. Dates are Lagos days.
+export const productOrdersQuery = pageQuery.extend({
+  status: z.enum(["paid", "dispatched", "delivered"]).optional(),
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+  q: z.string().trim().max(60).optional(),
+});
+export type ProductOrdersFilter = Pick<z.infer<typeof productOrdersQuery>, "status" | "from" | "to" | "q">;
+
 export const uploadBody = z.object({
   contentType: z.enum(IMAGE_TYPES),
   size: z.number().int().min(1).max(MAX_IMAGE_BYTES),

@@ -9,6 +9,7 @@ export type SettingsRow = {
   hold_hours: number;
   coins_per_naira: number;
   reserved_slugs: string[];
+  free_delivery_coins: number | null;
   created_at: string;
 };
 
@@ -22,4 +23,6 @@ export type Settings = {
   holdHours: number;
   coinsPerNaira: number;
   reservedSlugs: string[];
+  // Coins a buyer must hold for free delivery. null means the feature is off.
+  freeDeliveryCoins: number | null;
 };

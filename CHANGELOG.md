@@ -1,5 +1,46 @@
 # Changelog
 
+## Unreleased
+
+### Added (drug orders, counters)
+- `20261202000003_product_orders_and_counts.sql`: `wholesaler_product_orders` (one drug's paid orders for its owner, with status, Lagos date range and buyer or reference filters, a page of rows and the totals of everything the filters match, in one round trip; search uses `strpos`, so a `%` typed in the box is a character, not a wildcard) and a partial index `orders_wholesaler_paid_idx` over paid orders
+- `GET /wholesaler/products/:id/orders` (paged) and `GET /wholesaler/products/:id/orders/export` (everything the filters match, up to 1000 rows, with `truncated`). Only the drug's owner can ask, anyone else gets 404
+- `GET /wholesaler/order-counts`: orders waiting to be dispatched, for the menu badge. One head count on the partial index, instead of the whole dashboard query
+- SQL test `productorders.test.sql`
+
+### Changed (loading)
+- Order lists no longer count on `order_details_v`, which joins the items and the payment of every row it counts. A first page that is not full is the whole list and needs no count. Past that the count runs on the `orders` table with its index
+
+### Added
+- `20261202000001_admin_hide_and_drug_stats.sql`: `products.admin_hidden`. A hidden drug drops out of `is_public` and `purchasable`, the two rules every buyer read and the checkout already use, so it leaves search, the product page, the store count and carts without any other change. The seller still sees and edits it (`hiddenByAdmin` on the seller's drug). `product_set_hidden` (audited as `product.hide` and `product.unhide`), `admin_product_stats` (buyers, orders, units and revenue of one drug, by Lagos day, month and year, zero filled, paid orders only), and an index on `order_items (product_id)`
+- `GET /admin/products/:id` (the drug with its stats), `PATCH /admin/products/:id/visibility` (`{ hidden, reason }`, a reason is required to hide). Both need `catalog.manage`, which only a super admin has. `hidden` is on every row of `GET /admin/products`
+- `GET /admin/orders/:id`: one order for an admin (both sides, buyer email, delivery, the whole checkout, the payment trail). Needs `payments.view`
+- `GET /admin/payments` takes `total=none` to skip the exact count
+- `20261202000002_practice_licence_and_document_cap.sql`: a new document kind, `practice` (Practice Licence). It gates the account like a Premises Licence. Premises and Practice share one slot: one at a time, switch only after a rejection or a withdrawal. At most 5 `other` (supporting) documents per person. The CAC certificate keeps its own slot. Accounts with more than 5 keep them
+- SQL tests `adminhide.test.sql` and `licence.test.sql`
+
+### Changed
+- `verification_add_document` (the 10 document limit is now 5), `getMine` (the licence slot covers both kinds), `MAX_SUPPORTING_DOCUMENTS` in `config/constants.ts`
+- `identity.test.sql` follows the new limit
+
+### Added
+- `pnpm dev --prod`, `pnpm build --prod` and `pnpm start --prod` (`scripts/run.mjs`): read `.env.prod` and nothing else. `pnpm build --prod` also checks `.env.prod` against the env schema and the production start-up checks. `.env.prod.example` lists the settings
+
+### Changed
+- `dev`, `build` and `start` in `package.json` now go through `scripts/run.mjs`. Without `--prod` they run the same commands as before (`.env`)
+
+## 0.11.0 - 2026-12-01
+
+Free delivery with loyalty coins, analytics, reports and hardening (PRD phases 6 and 7).
+
+### Added
+- Free delivery: `platform_settings.free_delivery_coins`, `checkouts.free_delivery` and `delivery_waived_kobo` (`20261130000001_free_delivery.sql`), `loyalty_balance()`, a new `delivery_changed` checkout error, and the numbers on orders, loyalty and admin loyalty overview
+- Analytics (`20261201000001_analytics.sql`): day, month and year rollups kept by triggers, `analytics_truth`, `analytics_reconcile`, `analytics_series`, `analytics_point`. Endpoints `GET /wholesaler/analytics` and `GET /admin/analytics` (`range` = 7d, 30d, 6m, 12m, with comparison against the period before). Nightly `rollup-reconcile` job
+- Reports (`20261201000002_reports.sql`): `report_create`, `report_update`, queue views. Endpoints `POST /reports`, `GET /reports/mine`, `GET /admin/reports`, `GET` and `PATCH /admin/reports/:id`
+- Permissions `analytics.view`, `reports.view`, `reports.manage`
+- Hardening: `20261201000003_lockdown.sql` (revokes leftover function and sequence grants and turns the defaults off), log redaction, `x-request-id`, `/ready`, graceful shutdown, production start-up checks, `scripts/load-test.mjs`, `scripts/backup-restore-drill.sh`, `docs/SECURITY_REVIEW.md`, `docs/BACKUP_RESTORE.md`, `docs/LAUNCH_CHECKLIST.md`
+- Tests: `freedelivery`, `analytics`, `reports` and `hardening` SQL suites; unit tests for free delivery pricing and rules, analytics ranges, report moves, the reconcile window, log redaction and production checks
+
 ## 0.10.0 - 2026-11-29
 
 Who you are, and documents instead of registration numbers.

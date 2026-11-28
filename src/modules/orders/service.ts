@@ -2,7 +2,7 @@ import { z } from "zod";
 import { conflict, notFound } from "../../shared/errors/app-error.js";
 import { toIso } from "../../shared/supabase/errors.js";
 import { timeline } from "../payments/repo.js";
-import { advanceStatus, findForBuyer, findForWholesaler, listForBuyer, listForWholesaler, type OrderRow } from "./repo.js";
+import { advanceStatus, countToDispatch, findForAdmin, findForBuyer, findForWholesaler, listForBuyer, listForWholesaler, type OrderRow } from "./repo.js";
 
 export const statusBody = z.object({ status: z.enum(["dispatched", "delivered"]) });
 
@@ -24,6 +24,8 @@ const toDto = (r: OrderRow, audience: "buyer" | "wholesaler") => ({
           totalKobo: Number(r.total_kobo), buyerFeeKobo: Number(r.buyer_fee_kobo), subtotalKobo: Number(r.checkout_subtotal_kobo), deliveryKobo: Number(r.checkout_delivery_kobo),
           // The loyalty discount covers the whole checkout, like the total. Wholesalers never see it: they are credited in full.
           discountKobo: Number(r.checkout_discount_kobo), coinsRedeemed: Number(r.coins_redeemed), coinsEarned: Number(r.coins_earned),
+          // Free delivery earned by holding coins, and the delivery fee it saved (all orders of the checkout).
+          freeDelivery: r.checkout_free_delivery, deliveryWaivedKobo: Number(r.checkout_delivery_waived_kobo),
         },
       }
     : { buyer: { name: r.buyer_name, phone: r.buyer_phone }, delivery: { address: r.delivery_address, city: r.delivery_city, phone: r.delivery_phone } }),
@@ -49,6 +51,26 @@ export async function wholesalerOrder(userId: string, id: string) {
   const row = await findForWholesaler(userId, id);
   if (!row) throw notFound("Order not found");
   return toDto(row, "wholesaler");
+}
+
+export async function orderCounts(wholesalerId: string) {
+  return { toDispatch: await countToDispatch(wholesalerId) };
+}
+
+// Everything an admin needs about one order: both sides, the money, and the payment trail with its internal steps.
+export async function adminOrder(id: string) {
+  const found = await findForAdmin(id);
+  if (!found) throw notFound("Order not found");
+  const { row, buyerEmail } = found;
+  const buyerSide = toDto(row, "buyer");
+  return {
+    ...buyerSide,
+    buyer: { name: row.buyer_name, phone: row.buyer_phone, email: buyerEmail },
+    delivery: { address: row.delivery_address, city: row.delivery_city, phone: row.delivery_phone },
+    // The wholesaler is credited the items in full. Delivery and the buyer fee stay with the platform.
+    sellerCreditKobo: Number(row.subtotal_kobo),
+    timeline: await timeline(row.payment_id),
+  };
 }
 
 const NEXT = { dispatched: "paid", delivered: "dispatched" } as const;

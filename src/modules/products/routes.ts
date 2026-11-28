@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { auth, authenticate, requireRole, requireVerified } from "../../shared/guards/auth.js";
 import { uuidParam } from "../../shared/validation/parse.js";
-import { createProductBody, ownListQuery, updateProductBody, uploadBody } from "./schema.js";
+import { exportProductOrders, productOrders } from "./orders.js";
+import { createProductBody, ownListQuery, productOrdersQuery, updateProductBody, uploadBody } from "./schema.js";
 import { archiveProduct, createProduct, getOwn, imageUploadUrl, myProducts, updateProduct } from "./service.js";
 
 export async function productRoutes(app: FastifyInstance) {
@@ -15,6 +16,18 @@ export async function productRoutes(app: FastifyInstance) {
   });
 
   app.get("/wholesaler/products/:id", read, async (req) => getOwn(auth(req).userId, uuidParam.parse(req.params).id));
+
+  // The orders a seller has on one of their own drugs. Same permission as reading the drug: it is theirs.
+  app.get("/wholesaler/products/:id/orders", read, async (req) => {
+    const { page, pageSize, ...filter } = productOrdersQuery.parse(req.query);
+    return productOrders(auth(req).userId, uuidParam.parse(req.params).id, filter, page, pageSize);
+  });
+
+  // Every match of the same filters in one response (up to 1000 rows) for the PDF.
+  app.get("/wholesaler/products/:id/orders/export", read, async (req) => {
+    const { page: _page, pageSize: _size, ...filter } = productOrdersQuery.parse(req.query);
+    return exportProductOrders(auth(req).userId, uuidParam.parse(req.params).id, filter);
+  });
 
   app.post("/products", write, async (req, reply) => {
     const id = await createProduct(auth(req).userId, createProductBody.parse(req.body));

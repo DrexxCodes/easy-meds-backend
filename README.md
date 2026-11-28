@@ -18,6 +18,23 @@ pnpm typecheck
 pnpm seed:categories      # adds the starting categories; safe to run again
 ```
 
+### Production settings (`--prod`)
+
+`pnpm dev`, `pnpm build` and `pnpm start` read `.env`. Add `--prod` and they read `.env.prod` instead, and nothing else:
+
+```bash
+cp .env.prod.example .env.prod   # once, then fill it in (it is gitignored)
+pnpm dev --prod
+pnpm build --prod
+pnpm start --prod
+```
+
+- Values in `.env.prod` win over anything already set in your shell. Any setting the API knows about that `.env.prod` leaves out is dropped, so it uses the code default.
+- `pnpm build --prod` compiles, then checks `.env.prod` against the same rules the server uses at start-up (the schema in `src/config/env.ts` and `production-checks.ts`). A missing key or a test Paystack key fails the build.
+- `pnpm start --prod` runs with `NODE_ENV=production` unless `.env.prod` sets it.
+- `pnpm dev --prod` uses your live database and Paystack account. Set `RUN_JOBS=false` in `.env.prod` if you run it on your own machine.
+- The `seed:*`, `backfill:auth` and `dev:paystack` scripts still read `.env`.
+
 ## How Supabase is used
 
 | Part | How |

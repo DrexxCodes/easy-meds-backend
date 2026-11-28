@@ -28,6 +28,8 @@ export type SummaryRow = {
   spent_coins: number;
   holders: number;
   discount_given_kobo: number;
+  delivery_waived_kobo: number;
+  free_delivery_checkouts: number;
 };
 
 // A tier as one buyer sees it for one cart.
@@ -37,6 +39,11 @@ export type TierOffer = Tier & {
   discountKobo: number;
   // Affordable and worth something on this cart. Only these can be chosen.
   selectable: boolean;
+  // The buyer has enough coins for free delivery now, and spending this tier's coins would take them below the line.
+  costsFreeDelivery: boolean;
 };
+
+// Free delivery for one buyer: unlocked once they hold at least thresholdCoins (null means the feature is off).
+export type FreeDelivery = { thresholdCoins: number | null; unlocked: boolean; coinsShort: number };
 
 export type MarginSample = { subtotalKobo: number; marginKobo: number };

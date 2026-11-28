@@ -1,6 +1,6 @@
 import { MARGIN_SAMPLE_SUBTOTALS_KOBO, PAYSTACK_FEE } from "../../config/constants.js";
 import { bpsOf, feeKobo } from "../../shared/money/index.js";
-import type { MarginSample, Tier, TierOffer } from "./types.js";
+import type { FreeDelivery, MarginSample, Tier, TierOffer } from "./types.js";
 
 // Pure loyalty rules. The database applies the same arithmetic when it really spends and earns coins
 // (checkout_create and loyalty_award), so what these functions show the buyer is what will happen.
@@ -32,15 +32,28 @@ export function coinsEarned({ eligibleKobo, subtotalKobo, discountKobo, coinsPer
   return Number((cash * rate) / (100n * 10_000n));
 }
 
+// Free delivery. A buyer who holds at least thresholdCoins pays no delivery fee. Holding is what counts, nothing is
+// spent on it. spendCoins is what the same checkout spends on a discount tier: it comes off first, so the balance that
+// counts is the one the buyer will be left with. The database makes the same decision (checkout_create).
+export function freeDeliveryFor(thresholdCoins: number | null, balanceCoins: number, spendCoins = 0): FreeDelivery {
+  if (thresholdCoins === null) return { thresholdCoins: null, unlocked: false, coinsShort: 0 };
+  const left = balanceCoins - spendCoins;
+  return { thresholdCoins, unlocked: left >= thresholdCoins, coinsShort: Math.max(thresholdCoins - left, 0) };
+}
+
 // Every active tier as one buyer sees it for a cart, cheapest first.
-export function offerTiers(tiers: Tier[], balanceCoins: number, subtotalKobo: number): TierOffer[] {
+export function offerTiers(tiers: Tier[], balanceCoins: number, subtotalKobo: number, freeDeliveryCoins: number | null = null): TierOffer[] {
+  const rideFreeNow = freeDeliveryFor(freeDeliveryCoins, balanceCoins).unlocked;
   return tiers
     .filter((t) => t.active)
     .sort((a, b) => a.coinsRequired - b.coinsRequired)
     .map((t) => {
       const discountKobo = discountFor(subtotalKobo, t.percentBps);
       const affordable = balanceCoins >= t.coinsRequired;
-      return { ...t, affordable, coinsShort: Math.max(t.coinsRequired - balanceCoins, 0), discountKobo, selectable: affordable && discountKobo > 0 };
+      return {
+        ...t, affordable, coinsShort: Math.max(t.coinsRequired - balanceCoins, 0), discountKobo, selectable: affordable && discountKobo > 0,
+        costsFreeDelivery: rideFreeNow && !freeDeliveryFor(freeDeliveryCoins, balanceCoins, t.coinsRequired).unlocked,
+      };
     });
 }
 

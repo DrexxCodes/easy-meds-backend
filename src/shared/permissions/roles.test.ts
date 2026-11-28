@@ -23,3 +23,16 @@ test("only super admin and finance can reverse coins after a refund", () => {
   assert.equal(adminCan("support", "loyalty.reverse"), false);
   assert.equal(adminCan("verifier", "loyalty.reverse"), false);
 });
+
+test("analytics are for super admin and finance, reports are worked by super admin and support", () => {
+  assert.equal(adminCan("super_admin", "analytics.view"), true);
+  assert.equal(adminCan("finance", "analytics.view"), true);
+  assert.equal(adminCan("support", "analytics.view"), false);
+  assert.equal(adminCan("verifier", "analytics.view"), false);
+  for (const p of ["reports.view", "reports.manage"] as const) {
+    assert.equal(adminCan("super_admin", p), true);
+    assert.equal(adminCan("support", p), true);
+    assert.equal(adminCan("finance", p), false);
+    assert.equal(adminCan("verifier", p), false);
+  }
+});

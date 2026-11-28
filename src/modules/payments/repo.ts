@@ -63,12 +63,14 @@ export async function listStale(olderThan: Date, limit: number) {
   ) as { ref: string; status: PaymentStatus }[];
 }
 
-export async function listForAdmin(f: { q?: string; status?: string }, limit: number, offset: number) {
-  let q = supabase.from("payment_overview_v").select("ref, amount_kobo, paid_at, created_at, status, buyer_email", { count: "exact" });
+// withTotal = false skips the exact count, which is a second pass over the whole view. The admin list only needs the newest page.
+export async function listForAdmin(f: { q?: string; status?: string }, limit: number, offset: number, withTotal = true) {
+  let q = supabase.from("payment_overview_v").select("ref, amount_kobo, paid_at, created_at, status, buyer_email", withTotal ? { count: "exact" } : undefined);
   if (f.q) q = q.ilike("ref", `%${likeEscape(f.q)}%`);
   if (f.status) q = q.eq("status", f.status);
   const res = await q.order("created_at", { ascending: false }).range(offset, offset + limit - 1);
-  return { rows: unwrapRows(res), total: res.count ?? 0 };
+  const rows = unwrapRows(res);
+  return { rows, total: withTotal ? (res.count ?? 0) : rows.length };
 }
 
 export async function adminDetail(checkoutId: string) {

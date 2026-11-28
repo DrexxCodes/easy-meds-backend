@@ -1,5 +1,5 @@
 import { supabase } from "../../shared/supabase/client.js";
-import { unwrap, unwrapOne, unwrapRows } from "../../shared/supabase/errors.js";
+import { DbError, unwrap, unwrapOne, unwrapRows } from "../../shared/supabase/errors.js";
 import type { BalanceRow, HistoryRow, SummaryRow, TierRow } from "./types.js";
 
 const TIER_COLUMNS = "id, percent_bps, coins_required, active, created_at, updated_at";
@@ -25,6 +25,13 @@ export async function historyFor(userId: string, limit: number, offset: number) 
     .order("id", { ascending: false })
     .range(offset, offset + limit - 1);
   return { rows: unwrapRows(res) as HistoryRow[], total: res.count ?? 0 };
+}
+
+// How many buyers hold at least this many coins right now (the ones free delivery applies to today).
+export async function holdersWithAtLeast(coins: number): Promise<number> {
+  const res = await supabase.from("loyalty_balances_v").select("user_id", { count: "exact", head: true }).gte("balance", coins);
+  if (res.error) throw new DbError(res.error);
+  return res.count ?? 0;
 }
 
 export async function summary(): Promise<SummaryRow> {

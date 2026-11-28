@@ -42,6 +42,8 @@ export async function paystackWebhookRoutes(app: FastifyInstance) {
 const listQuery = pageQuery.extend({
   q: z.string().trim().max(60).optional(),
   status: z.enum(["initialized", "pending", "success", "failed", "abandoned", "held", "payable", "withdrawn"]).optional(),
+  // "none" skips the exact count. The admin list asks for it, because it only shows the newest page.
+  total: z.enum(["exact", "none"]).default("exact"),
 });
 
 // Read only: there is deliberately no route that edits a payment status.
@@ -50,7 +52,7 @@ export async function paymentAdminRoutes(app: FastifyInstance) {
 
   app.get("/admin/payments", guard, async (req) => {
     const q = listQuery.parse(req.query);
-    const { rows, total } = await listForAdmin({ q: q.q, status: q.status }, q.pageSize, offsetOf(q));
+    const { rows, total } = await listForAdmin({ q: q.q, status: q.status }, q.pageSize, offsetOf(q), q.total === "exact");
     return paged(rows, total, q.page, q.pageSize);
   });
 

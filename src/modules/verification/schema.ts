@@ -4,7 +4,7 @@ import { DOCUMENT_TYPES, MAX_DOCUMENT_BYTES } from "../../shared/storage/verific
 import { pageQuery } from "../../shared/validation/parse.js";
 
 export const addDocumentBody = z.object({
-  kind: z.enum(["premises", "cac", "other"]),
+  kind: z.enum(["premises", "practice", "cac", "other"]),
   name: plainText(80, 2),
   documentKey: z.string().min(10).max(300),
 });

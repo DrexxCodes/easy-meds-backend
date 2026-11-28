@@ -15,6 +15,7 @@ export function toSettings(r: SettingsRow): Settings {
     holdHours: r.hold_hours,
     coinsPerNaira: Number(r.coins_per_naira),
     reservedSlugs: r.reserved_slugs,
+    freeDeliveryCoins: r.free_delivery_coins === null ? null : Number(r.free_delivery_coins),
   };
 }
 
@@ -24,8 +25,10 @@ export async function getSettings(): Promise<Settings> {
 
 export async function updateSettings(actorId: string, body: UpdateSettingsBody): Promise<Settings> {
   const current = await getCurrentRow();
+  const before = toSettings(current);
+  const next = { ...body, freeDeliveryCoins: body.freeDeliveryCoins === undefined ? before.freeDeliveryCoins : body.freeDeliveryCoins };
   try {
-    await publishVersion(current.version + 1, body, actorId, { from: toSettings(current), to: body });
+    await publishVersion(current.version + 1, next, actorId, { from: before, to: next });
   } catch (err) {
     if (isUniqueViolation(err)) throw conflict("Settings changed while you were saving. Reload and try again.", "settings_conflict");
     throw err;

@@ -59,12 +59,12 @@ BEGIN
   PERFORM pg_temp.err(format($q$SELECT admin_set_status(%L,%L,'suspended','x')$q$, admin, buyer));
   ASSERT pg_temp.err(format($q$SELECT admin_set_status(%L,%L,'verified','x')$q$, admin, buyer)) LIKE '%not_verified%', 'cannot skip review';
 
-  -- Other documents are limited to 10.
-  FOR i IN 1..9 LOOP
+  -- Other documents are limited to 5.
+  FOR i IN 1..4 LOOP
     PERFORM verification_add_document(seller, 'other', 'Doc ' || i, 'k/' || seller || '/' || i || '.pdf');
   END LOOP;
-  PERFORM verification_add_document(seller, 'other', 'Doc 10', 'k/' || seller || '/10.pdf');
-  ASSERT pg_temp.err(format($q$SELECT verification_add_document(%L,'other','Doc 11','k/x.pdf')$q$, seller)) LIKE '%too_many_documents%', 'at most 10 other documents';
+  PERFORM verification_add_document(seller, 'other', 'Doc 5', 'k/' || seller || '/5.pdf');
+  ASSERT pg_temp.err(format($q$SELECT verification_add_document(%L,'other','Doc 6','k/x.pdf')$q$, seller)) LIKE '%too_many_documents%', 'at most 5 other documents';
 
   -- The review queue shows the document name and who the person says they are.
   ASSERT (SELECT profession_other FROM verification_queue_v WHERE user_id = seller LIMIT 1) = 'Clinic owner', 'queue carries the profession';

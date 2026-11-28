@@ -1,3 +1,4 @@
+import { MAX_SUPPORTING_DOCUMENTS } from "../../config/constants.js";
 import { badRequest, conflict, forbidden, notFound } from "../../shared/errors/app-error.js";
 import { mapAppCode } from "../../shared/supabase/errors.js";
 import { documentKeyPrefix, removeDocumentFile, signedDocumentUrl } from "../../shared/storage/verification-documents.js";
@@ -17,16 +18,19 @@ const toDto = (r: VerificationRow): DocumentDto => ({
   id: r.id, kind: r.kind as DocumentKind, name: r.name ?? "", status: r.status, reason: r.reason, createdAt: r.created_at,
 });
 
-// A Premises Licence and a CAC certificate are one slot each, so only the newest of each kind counts: an older rejected
-// one that was replaced is history. Other documents each stand on their own.
+// The licence (Premises or Practice) and the CAC certificate are one slot each, so only the newest of each slot counts:
+// an older rejected one that was replaced is history. Other documents each stand on their own.
+const slotOf = (kind: string) => (kind === "premises" || kind === "practice" ? "licence" : kind === "cac" ? "cac" : null);
+
 export async function getMine(userId: string): Promise<DocumentDto[]> {
   const rows = await documentsForUser(userId);
   const seen = new Set<string>();
   return rows
     .filter((r) => {
-      if (r.kind !== "premises" && r.kind !== "cac") return true;
-      if (seen.has(r.kind)) return false;
-      seen.add(r.kind);
+      const slot = slotOf(r.kind);
+      if (!slot) return true;
+      if (seen.has(slot)) return false;
+      seen.add(slot);
       return true;
     })
     .map(toDto);
@@ -41,7 +45,7 @@ export async function addDocument(userId: string, body: { kind: DocumentKind; na
     mapAppCode(err, {
       already_in_review: () => conflict("That document is already being reviewed", "already_in_review"),
       already_verified: () => conflict("That document is already verified", "already_verified"),
-      too_many_documents: () => conflict("You can add up to 10 other documents", "too_many_documents"),
+      too_many_documents: () => conflict(`You can add up to ${MAX_SUPPORTING_DOCUMENTS} supporting documents.`, "too_many_documents"),
     });
   }
 }

@@ -7,9 +7,9 @@ import { env } from "../../config/env.js";
 import { cartRows, type CartRow } from "../cart/repo.js";
 import { getCurrentRow } from "../settings/repo.js";
 import { toSettings } from "../settings/service.js";
-import { coinsEarned } from "../loyalty/rules.js";
+import { coinsEarned, freeDeliveryFor } from "../loyalty/rules.js";
 import { offersForCart } from "../loyalty/service.js";
-import type { TierOffer } from "../loyalty/types.js";
+import type { FreeDelivery, TierOffer } from "../loyalty/types.js";
 import { saveAuthorization } from "../payments/repo.js";
 import { applyOutcome, markPending } from "../payments/service.js";
 import { priceCart, type CheckoutPricing } from "./pricing.js";
@@ -38,6 +38,9 @@ export type CheckoutLoyalty = {
   selectedTierId: string | null;
   // What the buyer will earn if they pay now. The real amount is worked out by the database when the payment lands.
   coinsToEarn: number;
+  // Free delivery for this checkout. unlocked already counts the coins the picked tier would spend. savesKobo is the
+  // delivery the buyer is not paying (or would save by reaching the threshold).
+  freeDelivery: FreeDelivery & { savesKobo: number };
 };
 
 // What the checkout sheet shows before the buyer commits. Nothing is written.
@@ -54,13 +57,18 @@ export async function previewCheckout(
 
   const settings = toSettings(await getCurrentRow());
   const base = priceCart(toLines(rows), settings);
-  const { balanceCoins, offers } = await offersForCart(userId, base.subtotalKobo);
+  const { balanceCoins, offers } = await offersForCart(userId, base.subtotalKobo, settings.freeDeliveryCoins);
   const chosen = offers.find((o) => o.id === tierId && o.selectable) ?? null;
-  const pricing = priceCart(toLines(rows), settings, chosen?.discountKobo ?? 0);
+  const free = freeDeliveryFor(settings.freeDeliveryCoins, balanceCoins, chosen?.coinsRequired ?? 0);
+  const pricing = priceCart(toLines(rows), settings, chosen?.discountKobo ?? 0, free.unlocked);
   const coinsToEarn = coinsEarned({
     eligibleKobo: eligibleKobo(rows), subtotalKobo: pricing.subtotalKobo, discountKobo: pricing.discountKobo, coinsPerNaira: settings.coinsPerNaira,
   });
-  return { issues, pricing, loyalty: { balanceCoins, coinsPerNaira: settings.coinsPerNaira, offers, selectedTierId: chosen?.id ?? null, coinsToEarn } };
+  const savesKobo = settings.deliveryFeeKobo * pricing.orders.length;
+  return {
+    issues, pricing,
+    loyalty: { balanceCoins, coinsPerNaira: settings.coinsPerNaira, offers, selectedTierId: chosen?.id ?? null, coinsToEarn, freeDelivery: { ...free, savesKobo } },
+  };
 }
 
 // Creates the checkout, its orders, the payment and the reserved stock in one SQL function (checkout_create).
@@ -88,6 +96,8 @@ async function createAtomic(userId: string, pricing: CheckoutPricing, settingsVe
         tier_unavailable: () => conflict("That discount is no longer available.", "tier_unavailable"),
         tier_changed: () => conflict("That discount just changed. Review the total and try again.", "tier_changed"),
         discount_too_small: () => badRequest("That discount is too small for this cart.", "discount_too_small"),
+        // The coins the buyer holds moved across the free delivery line between the quote and the lock. The sheet reloads its totals.
+        delivery_changed: () => conflict("Your delivery fee just changed. Review the total and try again.", "delivery_changed"),
       });
     }
   }
@@ -110,16 +120,20 @@ export async function createCheckout(user: { id: string; email: string }, body: 
   // transaction that creates the checkout.
   let tierId: string | null = null;
   let discountKobo = 0;
+  let tierCoins = 0;
+  const { balanceCoins, offers } = await offersForCart(user.id, priceCart(toLines(rows), settings).subtotalKobo, settings.freeDeliveryCoins);
   if (body.tierId) {
-    const { offers } = await offersForCart(user.id, priceCart(toLines(rows), settings).subtotalKobo);
     const offer = offers.find((o) => o.id === body.tierId);
     if (!offer) throw conflict("That discount is no longer available.", "tier_unavailable");
     if (!offer.affordable) throw conflict("You do not have enough coins for that discount.", "insufficient_coins", { coinsShort: offer.coinsShort });
     if (!offer.selectable) throw badRequest("That discount is too small for this cart.", "discount_too_small");
     tierId = offer.id;
     discountKobo = offer.discountKobo;
+    tierCoins = offer.coinsRequired;
   }
-  const pricing = priceCart(toLines(rows), settings, discountKobo);
+  // Free delivery follows the coins the buyer will have left. The SQL function decides it again under the buyer's lock.
+  const free = freeDeliveryFor(settings.freeDeliveryCoins, balanceCoins, tierCoins);
+  const pricing = priceCart(toLines(rows), settings, discountKobo, free.unlocked);
 
   const payment = await createAtomic(user.id, pricing, settingsRow.version, body, tierId);
 

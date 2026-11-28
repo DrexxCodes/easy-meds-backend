@@ -2,8 +2,8 @@ import { conflict, notFound } from "../../shared/errors/app-error.js";
 import { appCode, isUniqueViolation, mapAppCode, toIso, violatedConstraint } from "../../shared/supabase/errors.js";
 import { getCurrentRow } from "../settings/repo.js";
 import { toSettings } from "../settings/service.js";
-import { activeTiers, allTiers, balanceFor, createTierRow, historyFor, reverseCheckoutCoins, summary, updateTierRow } from "./repo.js";
-import { marginSamples, offerTiers } from "./rules.js";
+import { activeTiers, allTiers, balanceFor, createTierRow, historyFor, holdersWithAtLeast, reverseCheckoutCoins, summary, updateTierRow } from "./repo.js";
+import { freeDeliveryFor, marginSamples, offerTiers } from "./rules.js";
 import type { CreateTierBody, ReverseBody, UpdateTierBody } from "./schema.js";
 import type { Tier, TierOffer, TierRow } from "./types.js";
 
@@ -20,7 +20,9 @@ async function balances(userId: string) {
 
 export async function myBalance(userId: string) {
   const [b, settings] = await Promise.all([balances(userId), getCurrentRow().then(toSettings)]);
-  return { ...b, coinsPerNaira: settings.coinsPerNaira };
+  // Free delivery progress for the account and coins pages. savesKobo is what each order's delivery would have cost.
+  const freeDelivery = { ...freeDeliveryFor(settings.freeDeliveryCoins, b.balanceCoins), deliveryFeeKobo: settings.deliveryFeeKobo };
+  return { ...b, coinsPerNaira: settings.coinsPerNaira, freeDelivery };
 }
 
 // The live tiers with what the buyer can afford and, for the next one up, how far they are from it.
@@ -49,9 +51,11 @@ export async function myHistory(userId: string, page: number, pageSize: number) 
 
 // The tiers as this buyer sees them for a cart with this subtotal. Used by the checkout sheet and by checkout itself,
 // so what is shown is what is applied.
-export async function offersForCart(userId: string, subtotalKobo: number): Promise<{ balanceCoins: number; offers: TierOffer[] }> {
+export async function offersForCart(
+  userId: string, subtotalKobo: number, freeDeliveryCoins: number | null = null,
+): Promise<{ balanceCoins: number; offers: TierOffer[] }> {
   const [b, tiers] = await Promise.all([balances(userId), activeTiers()]);
-  return { balanceCoins: b.balanceCoins, offers: offerTiers(tiers.map(toTier), b.balanceCoins, subtotalKobo) };
+  return { balanceCoins: b.balanceCoins, offers: offerTiers(tiers.map(toTier), b.balanceCoins, subtotalKobo, freeDeliveryCoins) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -62,6 +66,7 @@ export async function offersForCart(userId: string, subtotalKobo: number): Promi
 // is visible before it is offered. The earn rate stays in settings, where it is versioned.
 export async function adminOverview() {
   const [rows, settings, s] = await Promise.all([allTiers(), getCurrentRow().then(toSettings), summary()]);
+  const eligibleHolders = settings.freeDeliveryCoins === null ? 0 : await holdersWithAtLeast(settings.freeDeliveryCoins);
   const tiers = rows.map((r) => {
     const t = toTier(r);
     const margin = marginSamples(settings, t.percentBps);
@@ -70,6 +75,14 @@ export async function adminOverview() {
   return {
     coinsPerNaira: settings.coinsPerNaira,
     settingsVersion: settings.version,
+    // Free delivery is set in Settings (it is versioned there). The numbers show what it is costing the platform.
+    freeDelivery: {
+      thresholdCoins: settings.freeDeliveryCoins,
+      deliveryFeeKobo: settings.deliveryFeeKobo,
+      eligibleHolders,
+      waivedKobo: Number(s.delivery_waived_kobo),
+      checkouts: Number(s.free_delivery_checkouts),
+    },
     tiers,
     summary: {
       outstandingCoins: Number(s.outstanding_coins),

@@ -5,6 +5,7 @@ import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import { env, isProd } from "./config/env.js";
 import { corsOptions } from "./shared/http/cors.js";
+import { loggerOptions, requestId } from "./shared/http/hardening.js";
 import { errorHandler } from "./shared/errors/handler.js";
 import { supabase } from "./shared/supabase/client.js";
 import { adminRoutes } from "./modules/admin/routes.js";
@@ -24,10 +25,21 @@ import { verificationRoutes } from "./modules/verification/routes.js";
 import { bankAccountRoutes } from "./modules/bank-accounts/routes.js";
 import { walletRoutes } from "./modules/wallet/routes.js";
 import { loyaltyAdminRoutes, loyaltyRoutes } from "./modules/loyalty/routes.js";
+import { analyticsRoutes } from "./modules/analytics/routes.js";
+import { reportRoutes } from "./modules/reports/routes.js";
 import { withdrawalAdminRoutes, withdrawalRoutes } from "./modules/withdrawals/routes.js";
 
 export async function buildApp() {
-  const app = Fastify({ logger: { level: isProd ? "info" : "debug" }, trustProxy: true });
+  const app = Fastify({
+    logger: loggerOptions(isProd),
+    trustProxy: true,
+    requestIdHeader: false,
+    genReqId: (req) => requestId(req.headers["x-request-id"]),
+    bodyLimit: 1_048_576,
+  });
+  app.addHook("onSend", async (req, reply) => {
+    reply.header("x-request-id", req.id);
+  });
 
   await app.register(helmet);
   await app.register(cors, corsOptions(env.WEB_ORIGIN));
@@ -53,6 +65,18 @@ export async function buildApp() {
     return { ok: true };
   });
 
+  // Readiness is for the load balancer: the database must answer and the schema must be migrated to this release.
+  // /health stays a cheap "the process is up" check.
+  app.get("/ready", async (_req, reply) => {
+    const checks: Record<string, boolean> = {};
+    for (const [name, table] of [["settings", "platform_settings"], ["analytics", "analytics_daily"], ["reports", "reports"]] as const) {
+      const { error } = await supabase.from(table).select("*", { head: true, count: "exact" }).limit(1);
+      checks[name] = !error;
+    }
+    const ok = Object.values(checks).every(Boolean);
+    return reply.status(ok ? 200 : 503).send({ ok, checks });
+  });
+
   await app.register(authRoutes);
   await app.register(userRoutes);
   await app.register(verificationRoutes);
@@ -73,6 +97,8 @@ export async function buildApp() {
   await app.register(withdrawalAdminRoutes);
   await app.register(loyaltyRoutes);
   await app.register(loyaltyAdminRoutes);
+  await app.register(analyticsRoutes);
+  await app.register(reportRoutes);
   await app.register(paystackWebhookRoutes);
 
   return app;

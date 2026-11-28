@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { coinsEarned, discountFor, marginSamples, offerTiers, paystackFeeKobo } from "./rules.js";
+import { coinsEarned, discountFor, freeDeliveryFor, marginSamples, offerTiers, paystackFeeKobo } from "./rules.js";
 
 test("discount is a percentage of the whole subtotal", () => {
   assert.equal(discountFor(300_000, 500), 15_000);
@@ -64,4 +64,38 @@ test("margin goes negative when the discount outgrows the buyer fee", () => {
 test("a flat Paystack fee can make a small cart lose money even with a small discount", () => {
   const rates = { buyerFeeBps: 300, buyerFeeFlatKobo: 0, deliveryFeeKobo: 0 };
   assert.ok(marginSamples(rates, 100, [500_000])[0]!.marginKobo < 0);
+});
+
+// These cases mirror supabase/tests/freedelivery.test.sql.
+test("free delivery: holding at least the threshold unlocks it, one coin short does not", () => {
+  assert.deepEqual(freeDeliveryFor(500, 600), { thresholdCoins: 500, unlocked: true, coinsShort: 0 });
+  assert.deepEqual(freeDeliveryFor(500, 500), { thresholdCoins: 500, unlocked: true, coinsShort: 0 });
+  assert.deepEqual(freeDeliveryFor(500, 499), { thresholdCoins: 500, unlocked: false, coinsShort: 1 });
+  assert.deepEqual(freeDeliveryFor(500, 0), { thresholdCoins: 500, unlocked: false, coinsShort: 500 });
+});
+
+test("free delivery: off when there is no threshold, whatever the buyer holds", () => {
+  assert.deepEqual(freeDeliveryFor(null, 1_000_000), { thresholdCoins: null, unlocked: false, coinsShort: 0 });
+});
+
+test("free delivery: coins spent on a tier come off first", () => {
+  assert.equal(freeDeliveryFor(500, 1300, 1100).unlocked, false); // 200 left
+  assert.equal(freeDeliveryFor(500, 1000, 400).unlocked, true); // 600 left
+  assert.equal(freeDeliveryFor(500, 1000, 500).unlocked, true); // exactly 500 left
+  assert.equal(freeDeliveryFor(500, 1000, 501).unlocked, false);
+  assert.equal(freeDeliveryFor(500, 1000, 501).coinsShort, 1);
+});
+
+test("tiers that would cost the buyer their free delivery are flagged", () => {
+  const tiers = [
+    { id: "big", percentBps: 500, coinsRequired: 1100, active: true },
+    { id: "small", percentBps: 300, coinsRequired: 400, active: true },
+  ];
+  const offers = offerTiers(tiers, 1300, 100_000, 500);
+  assert.deepEqual(offers.map((o) => [o.id, o.costsFreeDelivery]), [["small", false], ["big", true]]);
+  // Not riding free to begin with, so a tier costs nothing extra.
+  assert.deepEqual(offerTiers(tiers, 450, 100_000, 500).map((o) => o.costsFreeDelivery), [false, false]);
+  // Feature off.
+  assert.deepEqual(offerTiers(tiers, 1300, 100_000, null).map((o) => o.costsFreeDelivery), [false, false]);
+  assert.deepEqual(offerTiers(tiers, 1300, 100_000).map((o) => o.costsFreeDelivery), [false, false]);
 });

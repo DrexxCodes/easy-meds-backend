@@ -28,3 +28,7 @@ export const MAX_TIER_COINS = 1_000_000_000;
 export const PAYSTACK_FEE = { bps: 150, flatKobo: 10_000, flatAppliesFromKobo: 250_000, capKobo: 200_000 };
 // Cart sizes the margin warning is worked out for: 5,000, 50,000, 500,000 and 5,000,000 naira.
 export const MARGIN_SAMPLE_SUBTOTALS_KOBO = [500_000, 5_000_000, 50_000_000, 500_000_000];
+
+// Supporting documents a person can hold besides their licence and CAC certificate. The database enforces the same number
+// (verification_add_document), so changing it means a new migration too.
+export const MAX_SUPPORTING_DOCUMENTS = 5;

@@ -24,6 +24,7 @@ export type ProductRow = {
   image_keys: string[];
   is_public: boolean;
   store_logo_key: string | null;
+  admin_hidden: boolean;
 };
 
 export type ProductDto = {
@@ -42,5 +43,7 @@ export type ProductDto = {
   images: string[];
   imageKeys: string[];
   supplier: { name: string; slug: string; city: string | null; state: string | null; logoUrl: string | null };
+  // True when Easy Meds has hidden the drug from buyers. Only a seller looking at their own drug ever sees true.
+  hiddenByAdmin: boolean;
   createdAt: string;
 };

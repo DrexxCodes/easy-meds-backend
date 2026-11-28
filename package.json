@@ -1,19 +1,21 @@
 {
   "name": "easy-meds-api",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch --env-file=.env src/server.ts",
-    "build": "tsc -p tsconfig.build.json",
-    "start": "node --env-file=.env dist/server.js",
+    "dev": "node scripts/run.mjs dev",
+    "build": "node scripts/run.mjs build",
+    "start": "node scripts/run.mjs start",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test \"src/**/*.test.ts\"",
     "seed:admin": "tsx --env-file=.env src/scripts/seed-admin.ts",
     "seed:categories": "tsx --env-file=.env src/scripts/seed-categories.ts",
     "dev:paystack": "tsx --env-file=.env src/scripts/fake-paystack.ts",
     "backfill:auth": "tsx --env-file=.env src/scripts/backfill-auth-users.ts",
-    "test:sql": "bash supabase/tests/run.sh"
+    "test:sql": "bash supabase/tests/run.sh",
+    "load-test": "node scripts/load-test.mjs",
+    "drill:backup": "bash scripts/backup-restore-drill.sh"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",
