@@ -7,6 +7,7 @@ import { plainText } from "../../shared/security/plain-text.js";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, presignStoreImage, STORE_IMAGE_KINDS, storeKeyPrefix, type StoreImageKind } from "../../shared/storage/product-images.js";
 import { supabase } from "../../shared/supabase/client.js";
 import { unwrap } from "../../shared/supabase/errors.js";
+import { chooseOperatingAs, OPERATING_AS } from "./account-type.js";
 import { overviewQuery, wholesalerOverview } from "./overview.js";
 
 // state, city and address are required when given (a store always has a place). logoKey and coverKey are storage keys from POST /uploads/store-image. null removes the photo, which brings back the
@@ -55,6 +56,13 @@ export async function wholesalerRoutes(app: FastifyInstance) {
     if (Object.keys(changes).length) {
       unwrap(await supabase.from("wholesaler_profiles").update(changes).eq("user_id", userId));
     }
+    return { ok: true };
+  });
+
+  // Individual or business. Asked once on the account page, and it decides which licence the seller uploads.
+  app.patch("/wholesaler/account-type", seller, async (req) => {
+    const { operatingAs } = z.object({ operatingAs: z.enum(OPERATING_AS) }).parse(req.body);
+    await chooseOperatingAs(auth(req).userId, operatingAs);
     return { ok: true };
   });
 

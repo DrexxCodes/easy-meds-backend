@@ -17,7 +17,8 @@ export async function verificationRoutes(app: FastifyInstance) {
   });
 
   app.post("/verification/documents", owner, async (req, reply) => {
-    const id = await addDocument(auth(req).userId, addDocumentBody.parse(req.body));
+    const { userId, role } = auth(req);
+    const id = await addDocument(userId, role, addDocumentBody.parse(req.body));
     return reply.status(201).send({ id });
   });
 

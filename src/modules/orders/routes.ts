@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { auth, authenticate, requireAdmin, requireRole } from "../../shared/guards/auth.js";
 import { pageQuery, uuidParam } from "../../shared/validation/parse.js";
-import { adminOrder, buyerOrder, buyerOrders, moveOrder, orderCounts, statusBody, wholesalerOrder, wholesalerOrders } from "./service.js";
+import { wholesalerOrdersQuery } from "./schema.js";
+import { adminOrder, buyerOrder, buyerOrders, moveOrder, orderCounts, statusBody, wholesalerOrder, wholesalerOrderedProducts, wholesalerOrders } from "./service.js";
 
 export async function orderRoutes(app: FastifyInstance) {
   const buyer = { preHandler: [authenticate, requireRole("customer")] };
@@ -14,9 +15,11 @@ export async function orderRoutes(app: FastifyInstance) {
   app.get("/orders/:id", buyer, async (req) => buyerOrder(auth(req).userId, uuidParam.parse(req.params).id));
 
   app.get("/wholesaler/orders", seller, async (req) => {
-    const q = pageQuery.parse(req.query);
-    return wholesalerOrders(auth(req).userId, q.page, q.pageSize);
+    const { page, pageSize, ...filter } = wholesalerOrdersQuery.parse(req.query);
+    return wholesalerOrders(auth(req).userId, filter, page, pageSize);
   });
+  // The drugs the seller has orders on, for the product filter on the orders page.
+  app.get("/wholesaler/orders/products", seller, async (req) => ({ items: await wholesalerOrderedProducts(auth(req).userId) }));
   // The badge in the seller's menu. Light on purpose: one indexed count, none of the dashboard.
   app.get("/wholesaler/order-counts", seller, async (req) => orderCounts(auth(req).userId));
   app.get("/wholesaler/orders/:id", seller, async (req) => wholesalerOrder(auth(req).userId, uuidParam.parse(req.params).id));

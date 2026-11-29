@@ -1,7 +1,9 @@
 import { MAX_SUPPORTING_DOCUMENTS } from "../../config/constants.js";
 import { badRequest, conflict, forbidden, notFound } from "../../shared/errors/app-error.js";
+import type { UserRole } from "../../shared/permissions/roles.js";
 import { mapAppCode } from "../../shared/supabase/errors.js";
 import { documentKeyPrefix, removeDocumentFile, signedDocumentUrl } from "../../shared/storage/verification-documents.js";
+import { checkSellerDocument, getOperatingAs } from "../wholesalers/account-type.js";
 import { addDocumentAtomic, decideAtomic, deleteRemovable, documentsForUser, findById, listByStatus } from "./repo.js";
 import type { DocumentDto, DocumentKind, VerificationRow, VerificationStatus } from "./types.js";
 
@@ -36,9 +38,14 @@ export async function getMine(userId: string): Promise<DocumentDto[]> {
     .map(toDto);
 }
 
-export async function addDocument(userId: string, body: { kind: DocumentKind; name: string; documentKey: string }): Promise<string> {
+export async function addDocument(userId: string, role: UserRole, body: { kind: DocumentKind; name: string; documentKey: string }): Promise<string> {
   // The file must be one this user was handed an upload link for.
   if (!body.documentKey.startsWith(documentKeyPrefix(userId)) || body.documentKey.includes("..")) throw badRequest("That file is not yours to attach");
+  // A seller uploads the licence that matches how they operate (a business a Premises Licence, an individual a Practice Licence). Buyers choose freely.
+  if (role === "wholesaler") {
+    const refused = checkSellerDocument(await getOperatingAs(userId), body.kind);
+    if (refused) throw refused;
+  }
   try {
     return await addDocumentAtomic(userId, body.kind, body.name, body.documentKey);
   } catch (err) {

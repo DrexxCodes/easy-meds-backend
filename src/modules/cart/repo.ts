@@ -15,6 +15,7 @@ export type CartRow = {
   store_slug: string;
   purchasable: boolean;
   image_key: string | null;
+  note: string | null;
 };
 
 // "purchasable" is the single rule for whether a line may stay in a cart or be bought:
@@ -33,4 +34,10 @@ export async function removeItems(userId: string, productIds: string[]) {
 
 export async function clearCart(userId: string) {
   unwrap(await supabase.from("cart_items").delete().eq("user_id", userId));
+}
+
+// The note goes with the line to the seller when the cart is checked out. A line that is not in the cart has no note to set.
+export async function updateNote(userId: string, productId: string, note: string | null): Promise<boolean> {
+  const rows = unwrap(await supabase.from("cart_items").update({ note }).eq("user_id", userId).eq("product_id", productId).select("product_id")) as unknown[];
+  return rows.length === 1;
 }

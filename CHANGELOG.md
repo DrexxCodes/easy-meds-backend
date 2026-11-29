@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added (order notes, orders search, account type)
+- `20261203000001_order_notes_orders_page_account_type.sql`: `cart_items.note` and `order_items.note` (up to 300 characters). Checkout copies each cart note onto its order item, and `cart_lines_v`, `checkout_create` and `order_details_v` carry it. `wholesaler_product_orders` returns `hasNote`. New `wholesaler_orders_page` (status, Lagos date range, drug and a text search over buyer, reference, delivery address, city, phone and item names, with `strpos` so `%` is a plain character; returns the total and a page; at most 100 rows a call; 404 for a drug that is not the seller's) and `wholesaler_ordered_products` (the drugs a seller has orders on, for the filter). `wholesaler_profiles.operating_as` (`individual` or `business`, null until chosen)
+- `PUT /cart/items/:id/note` (`{ note }`, empty or null clears it). Cart lines include `note`
+- `GET /wholesaler/orders` takes `status`, `from`, `to`, `q`, `product`, `page` and `pageSize`. With none of the filters it keeps the cheap list the dashboard uses. `GET /wholesaler/orders/products` lists the drugs for the filter
+- `PATCH /wholesaler/account-type` (`{ operatingAs }`). It is refused with `account_type_locked` while a licence of the other kind is waiting or approved. Rules are in `wholesalers/account-type-rules.ts` (pure, tested in `account-type.test.ts`)
+- Sellers must upload the licence that matches how they sell: a business a Premises Licence (a CAC certificate is allowed), an individual a Practice Licence (no CAC certificate). Without a choice on record the upload is refused with `account_type_required`. Buyers are not affected
+- SQL test `ordernotes.test.sql`
+
 ### Added (drug orders, counters)
 - `20261202000003_product_orders_and_counts.sql`: `wholesaler_product_orders` (one drug's paid orders for its owner, with status, Lagos date range and buyer or reference filters, a page of rows and the totals of everything the filters match, in one round trip; search uses `strpos`, so a `%` typed in the box is a character, not a wildcard) and a partial index `orders_wholesaler_paid_idx` over paid orders
 - `GET /wholesaler/products/:id/orders` (paged) and `GET /wholesaler/products/:id/orders/export` (everything the filters match, up to 1000 rows, with `truncated`). Only the drug's owner can ask, anyone else gets 404

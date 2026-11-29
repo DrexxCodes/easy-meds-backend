@@ -1,7 +1,7 @@
 import { conflict, notFound } from "../../shared/errors/app-error.js";
 import { assetUrl } from "../../shared/storage/product-images.js";
 import { findPublicById } from "../catalog/repo.js";
-import { cartRows, clearCart, removeItems, upsertItem, type CartRow } from "./repo.js";
+import { cartRows, clearCart, removeItems, updateNote, upsertItem, type CartRow } from "./repo.js";
 
 export type CartLine = {
   productId: string;
@@ -14,6 +14,8 @@ export type CartLine = {
   lineTotalKobo: number;
   insufficientStock: boolean;
   image: string | null;
+  // What the buyer wants the seller to know about this item. Goes with the order.
+  note: string | null;
 };
 
 export type CartView = {
@@ -34,6 +36,7 @@ const toLine = (r: CartRow): CartLine => ({
   lineTotalKobo: Number(r.price_kobo) * r.quantity,
   insufficientStock: r.quantity > r.stock,
   image: r.image_key ? assetUrl(r.image_key) : null,
+  note: r.note,
 });
 
 // Lines that can no longer be bought (seller suspended or unverified, product removed or expired)
@@ -74,3 +77,8 @@ export async function setItem(userId: string, productId: string, quantity: numbe
 }
 
 export const emptyCart = (userId: string) => clearCart(userId);
+
+// An empty note clears it. Only a line that is in the cart can carry one.
+export async function setNote(userId: string, productId: string, note: string | null) {
+  if (!(await updateNote(userId, productId, note ? note : null))) throw notFound("That item is not in your cart");
+}

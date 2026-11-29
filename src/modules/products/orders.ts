@@ -12,6 +12,8 @@ export type ProductOrderRow = {
   quantity: number;
   unitPriceKobo: number;
   lineTotalKobo: number;
+  // The buyer left a note on this item. Read it by opening the order.
+  hasNote: boolean;
 };
 
 export type ProductOrders = {

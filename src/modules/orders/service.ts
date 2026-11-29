@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { conflict, notFound } from "../../shared/errors/app-error.js";
-import { toIso } from "../../shared/supabase/errors.js";
+import { mapAppCode, toIso } from "../../shared/supabase/errors.js";
 import { timeline } from "../payments/repo.js";
-import { advanceStatus, countToDispatch, findForAdmin, findForBuyer, findForWholesaler, listForBuyer, listForWholesaler, type OrderRow } from "./repo.js";
+import { advanceStatus, countToDispatch, findForAdmin, findForBuyer, findForWholesaler, listForBuyer, listForWholesaler, orderedProducts, pageForWholesaler, type OrderRow } from "./repo.js";
+import { isUnfiltered, type WholesalerOrdersFilter } from "./schema.js";
 
 export const statusBody = z.object({ status: z.enum(["dispatched", "delivered"]) });
 
@@ -42,10 +43,23 @@ export async function buyerOrder(userId: string, id: string) {
   return { ...toDto(row, "buyer"), timeline: await timeline(row.payment_id) };
 }
 
-export async function wholesalerOrders(userId: string, page: number, pageSize: number) {
-  const { rows, total } = await listForWholesaler(userId, pageSize, (page - 1) * pageSize);
-  return { items: rows.map((r) => toDto(r, "wholesaler")), total, page, pageSize };
+// With no filter this is the plain list, which skips the count on a first page that is not full (the dashboard asks for
+// five on every load). With a filter, one SQL function returns the page and the total the filters match.
+export async function wholesalerOrders(userId: string, filter: WholesalerOrdersFilter, page: number, pageSize: number) {
+  const offset = (page - 1) * pageSize;
+  if (isUnfiltered(filter)) {
+    const { rows, total } = await listForWholesaler(userId, pageSize, offset);
+    return { items: rows.map((r) => toDto(r, "wholesaler")), total, page, pageSize };
+  }
+  try {
+    const { rows, total } = await pageForWholesaler(userId, filter, pageSize, offset);
+    return { items: rows.map((r) => toDto(r, "wholesaler")), total, page, pageSize };
+  } catch (err) {
+    return mapAppCode(err, { not_found: () => notFound("Product not found") });
+  }
 }
+
+export const wholesalerOrderedProducts = (userId: string) => orderedProducts(userId);
 
 export async function wholesalerOrder(userId: string, id: string) {
   const row = await findForWholesaler(userId, id);
