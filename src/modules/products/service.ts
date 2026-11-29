@@ -4,7 +4,7 @@ import { mapAppCode } from "../../shared/supabase/errors.js";
 import { lagosDate } from "../../shared/time/lagos.js";
 import { isActiveCategory } from "../categories/repo.js";
 import { toProductDto } from "../catalog/dto.js";
-import { archiveOwn, findOwn, insertProduct, listOwn, updateOwn } from "./repo.js";
+import { archiveOwn, costsOf, findOwn, insertProduct, listOwn, updateOwn } from "./repo.js";
 import type { CreateProductBody, UpdateProductBody } from "./schema.js";
 
 function checkImageKeys(wholesalerId: string, keys: string[]) {
@@ -48,15 +48,18 @@ export async function archiveProduct(wholesalerId: string, id: string) {
   if (!(await archiveOwn(wholesalerId, id))) throw notFound("Product not found");
 }
 
+// The seller's own view of a drug carries the cost price. The public view never does.
 export async function getOwn(wholesalerId: string, id: string) {
   const row = await findOwn(wholesalerId, id);
   if (!row) throw notFound("Product not found");
-  return toProductDto(row);
+  const costs = await costsOf(wholesalerId, [id]);
+  return { ...toProductDto(row), costPriceKobo: costs.get(id) ?? null };
 }
 
 export async function myProducts(wholesalerId: string, f: { status?: string; q?: string }, page: number, pageSize: number) {
   const { rows, total } = await listOwn(wholesalerId, f, pageSize, (page - 1) * pageSize);
-  return { items: rows.map(toProductDto), total, page, pageSize };
+  const costs = await costsOf(wholesalerId, rows.map((r) => r.id));
+  return { items: rows.map((r) => ({ ...toProductDto(r), costPriceKobo: costs.get(r.id) ?? null })), total, page, pageSize };
 }
 
 export const imageUploadUrl = presignProductImage;

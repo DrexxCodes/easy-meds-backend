@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Applies every migration to a scratch database (with stand-ins for the Supabase-only pieces) and runs rpc.test.sql, settlement.test.sql, loyalty.test.sql, freedelivery.test.sql, analytics.test.sql, storefront.test.sql, location.test.sql, identity.test.sql, adminhide.test.sql, licence.test.sql, productorders.test.sql and ordernotes.test.sql.
+# Applies every migration to a scratch database (with stand-ins for the Supabase-only pieces) and runs rpc.test.sql, settlement.test.sql, loyalty.test.sql, freedelivery.test.sql, analytics.test.sql, storefront.test.sql, location.test.sql, identity.test.sql, adminhide.test.sql, licence.test.sql, productorders.test.sql, ordernotes.test.sql and inventory.test.sql.
 # Connection comes from the usual libpq variables: PGHOST, PGPORT, PGUSER, PGPASSWORD. The user must be a superuser
 # on a server where it is fine to create and drop the database "easymeds_test". Needs Postgres 15 or newer.
 #   PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres ./run.sh
@@ -25,5 +25,6 @@ psql -d "$DB" -v ON_ERROR_STOP=1 -q -f adminhide.test.sql
 psql -d "$DB" -v ON_ERROR_STOP=1 -q -f licence.test.sql
 psql -d "$DB" -v ON_ERROR_STOP=1 -q -f productorders.test.sql
 psql -d "$DB" -v ON_ERROR_STOP=1 -q -f ordernotes.test.sql
+psql -d "$DB" -v ON_ERROR_STOP=1 -q -f inventory.test.sql
 psql -d "$DB" -v ON_ERROR_STOP=1 -q -f hardening.test.sql
 echo "SQL tests passed"

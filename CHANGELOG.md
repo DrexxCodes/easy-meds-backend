@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Fixed (inventory grants)
+- `20261204000002_inventory_grants.sql`: `service_role` could not read the new ledgers (`permission denied for table stock_movements`), so opening a drug in the inventory failed with a 500. It now has SELECT and INSERT on `stock_movements` and `product_price_history`
+
+### Added (inventory, cost price, audit trail)
+- `20261204000001_inventory.sql`: `products.cost_price_kobo` (never in a public view) and `order_items.unit_cost_kobo` (snapshotted at checkout, back-filled the first time a cost is set). Append-only ledgers `stock_movements` and `product_price_history`, written by a trigger on `products`, so checkout and order release are audited without changes. New `inventory_adjust_stock` (add to what is left, or set the new total), `inventory_set_prices`, `inventory_list` (filters, totals, health counts) and `inventory_detail`. `product_create` takes a cost price and opening stock
+- `GET /wholesaler/inventory`, `GET /wholesaler/inventory/export` (up to 1000 rows, with `truncated`), `GET /wholesaler/inventory/:id`, `POST /wholesaler/inventory/:id/stock` (`{ mode, quantity, note }`) and `POST /wholesaler/inventory/:id/prices` (`{ priceKobo, costKobo, note }`). Writes need a verified seller
+- Realized sales count orders that are paid, dispatched or delivered. Gain is profit over cost, in basis points
+- SQL test `inventory.test.sql`, unit tests for the new schemas
+
+### Changed (stock and prices)
+- `POST /wholesaler/products` requires `costPriceKobo`. `PATCH /wholesaler/products/:id` no longer accepts `stock`, `priceKobo` or `costPriceKobo`; change them through the inventory so each change is audited. Drugs made before this release have no cost until the seller sets one
+
 ### Added (order notes, orders search, account type)
 - `20261203000001_order_notes_orders_page_account_type.sql`: `cart_items.note` and `order_items.note` (up to 300 characters). Checkout copies each cart note onto its order item, and `cart_lines_v`, `checkout_create` and `order_details_v` carry it. `wholesaler_product_orders` returns `hasNote`. New `wholesaler_orders_page` (status, Lagos date range, drug and a text search over buyer, reference, delivery address, city, phone and item names, with `strpos` so `%` is a plain character; returns the total and a page; at most 100 rows a call; 404 for a drug that is not the seller's) and `wholesaler_ordered_products` (the drugs a seller has orders on, for the filter). `wholesaler_profiles.operating_as` (`individual` or `business`, null until chosen)
 - `PUT /cart/items/:id/note` (`{ note }`, empty or null clears it). Cart lines include `note`

@@ -10,6 +10,8 @@ const fields = {
   packDescription: plainText(150).nullable(),
   categoryId: z.uuid(),
   priceKobo: z.number().int().min(100).max(10_000_000_000),
+  // What the drug cost the seller. Never shown to buyers.
+  costPriceKobo: z.number().int().min(1).max(10_000_000_000),
   stock: z.number().int().min(0).max(10_000_000),
   expiryDate: z.iso.date(),
   drugClass: z.enum(["otc", "prescription", "controlled"]),
@@ -20,6 +22,8 @@ const fields = {
 export const createProductBody = z.object({
   name: fields.name,
   priceKobo: fields.priceKobo,
+  costPriceKobo: fields.costPriceKobo,
+  // The opening stock. After this it changes only from the inventory screen, so every change is in the audit trail.
   stock: fields.stock,
   expiryDate: fields.expiryDate,
   genericName: fields.genericName.optional(),
@@ -33,7 +37,8 @@ export const createProductBody = z.object({
 });
 export type CreateProductBody = z.infer<typeof createProductBody>;
 
-export const updateProductBody = z.object(fields).partial();
+// Stock, selling price and cost price are not editable here. They change from the inventory screen, which audits every change.
+export const updateProductBody = z.object(fields).omit({ stock: true, priceKobo: true, costPriceKobo: true }).partial();
 export type UpdateProductBody = z.infer<typeof updateProductBody>;
 
 export const ownListQuery = pageQuery.extend({

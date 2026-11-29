@@ -15,6 +15,7 @@ import { catalogRoutes } from "./modules/catalog/routes.js";
 import { catalogAdminRoutes } from "./modules/catalog/admin.js";
 import { categoryAdminRoutes } from "./modules/categories/routes.js";
 import { productRoutes } from "./modules/products/routes.js";
+import { inventoryRoutes } from "./modules/inventory/routes.js";
 import { wholesalerRoutes } from "./modules/wholesalers/routes.js";
 import { cartRoutes } from "./modules/cart/routes.js";
 import { checkoutRoutes } from "./modules/checkout/routes.js";
@@ -86,6 +87,7 @@ export async function buildApp() {
   await app.register(categoryAdminRoutes);
   await app.register(catalogAdminRoutes);
   await app.register(productRoutes);
+  await app.register(inventoryRoutes);
   await app.register(wholesalerRoutes);
   await app.register(cartRoutes);
   await app.register(checkoutRoutes);

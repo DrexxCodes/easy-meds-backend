@@ -5,7 +5,7 @@ import type { CreateProductBody, UpdateProductBody } from "./schema.js";
 
 const COLUMNS: Record<string, string> = {
   name: "name", genericName: "generic_name", description: "description", packDescription: "pack_description",
-  categoryId: "category_id", priceKobo: "price_kobo", stock: "stock", expiryDate: "expiry_date",
+  categoryId: "category_id", priceKobo: "price_kobo", costPriceKobo: "cost_price_kobo", stock: "stock", expiryDate: "expiry_date",
   drugClass: "drug_class", status: "status",
 };
 
@@ -53,4 +53,14 @@ export async function listOwn(wholesalerId: string, f: { status?: string; q?: st
   if (f.q) q = q.ilike("name", `%${likeEscape(f.q)}%`);
   const res = await q.order("created_at", { ascending: false }).range(offset, offset + limit - 1);
   return { rows: unwrapRows(res) as ProductRow[], total: res.count ?? 0 };
+}
+
+// The seller's cost prices for some of their own drugs. Kept out of product_listing_v on purpose, so no buyer-facing read
+// can ever carry one. A drug listed before cost prices existed has null.
+export async function costsOf(wholesalerId: string, ids: string[]): Promise<Map<string, number | null>> {
+  if (ids.length === 0) return new Map();
+  const rows = unwrapRows(
+    await supabase.from("products").select("id, cost_price_kobo").eq("wholesaler_id", wholesalerId).in("id", ids),
+  ) as { id: string; cost_price_kobo: number | null }[];
+  return new Map(rows.map((r) => [r.id, r.cost_price_kobo === null ? null : Number(r.cost_price_kobo)]));
 }

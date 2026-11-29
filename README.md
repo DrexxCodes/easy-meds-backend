@@ -136,6 +136,7 @@ supabase/tests/        SQL behaviour tests
 | `GET /categories`, `/products`, `/products/:id`, `/stores/:slug`, `/stores/:slug/products` | public |
 | `POST /products`, `PATCH /products/:id`, `DELETE /products/:id`, `POST /uploads/product-image` | verified wholesaler |
 | `GET /wholesaler/products`, `GET /wholesaler/products/:id`, `PATCH /wholesaler/store` (state, city, address, about, logoKey, coverKey) | wholesaler |
+| `GET /wholesaler/inventory`, `/inventory/export`, `/inventory/:id`; `POST /wholesaler/inventory/:id/stock`, `/inventory/:id/prices` (stock and price changes are audited) | wholesaler |
 | `POST /uploads/store-image`, `GET /wholesaler/overview?range=` | wholesaler |
 | `GET/POST /admin/categories`, `PATCH /admin/categories/:id` (name, order, active, `loyaltyPolicy`) | super admin |
 | `GET /admin/products`, `PATCH /admin/products/:id/loyalty` | super admin |

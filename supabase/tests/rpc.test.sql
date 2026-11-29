@@ -114,8 +114,9 @@ BEGIN
         'expiry_date',(current_date + 400)::text,'drug_class','otc','eligible_for_points',true,'status','draft'), ARRAY[]::text[]);
   ASSERT (SELECT image_keys FROM product_listing_v WHERE id = pA) = ARRAY['products/a/1.jpg','products/a/2.jpg'], 'images keep their order';
 
-  PERFORM product_update(sellerA, pA, '{"price_kobo": 110000, "generic_name": null}'::jsonb, NULL);
-  ASSERT (SELECT price_kobo FROM products WHERE id = pA) = 110000, 'price changed';
+  PERFORM product_update(sellerA, pA, '{"price_kobo": 110000, "stock": 99, "generic_name": null}'::jsonb, NULL);
+  ASSERT (SELECT price_kobo FROM products WHERE id = pA) = 100000, 'price is changed by inventory_set_prices only';
+  ASSERT (SELECT stock FROM products WHERE id = pA) = 10, 'stock is changed by inventory_adjust_stock only';
   ASSERT (SELECT generic_name FROM products WHERE id = pA) IS NULL, 'null clears a nullable column';
   ASSERT (SELECT name FROM products WHERE id = pA) = 'Paracetamol 500mg', 'untouched columns stay';
   ASSERT (SELECT array_length(image_keys,1) FROM product_listing_v WHERE id = pA) = 2, 'NULL image list leaves images alone';
